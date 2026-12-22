@@ -156,6 +156,7 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 | POST           | `/uploads/:id/complete`   | weryfikuje obiekt w R2 (HEAD), ustawia status                                                         |
 | GET            | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów                                                       |
 | DELETE         | `/media/:id`              | tylko gdy `guestId` się zgadza                                                                        |
+| POST           | `/downloads`              | `{ mediaIds (max 100) }` → linki `attachment` z nazwami + `missingIds`; 403 `DOWNLOAD_DISABLED`       |
 | GET            | `/wishes?cursor`          | lista wpisów z presigned URL-ami załączników                                                          |
 | POST           | `/wishes`                 | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
 | POST           | `/wishes/:id/publish`     | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
@@ -265,12 +266,15 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ### Faza 4 — Pobieranie
 
-- [ ] Tryb zaznaczania (mobile i desktop), licznik
-- [ ] Mobile: `navigator.canShare({ files })` → dwa kroki „Przygotuj” → „Zapisz”, paczki po 15
-- [ ] Fallback `<a download>` gdy brak Web Share
-- [ ] Desktop: ZIP zaznaczonych (`client-zip`, streaming, pasek postępu)
-- [ ] Respektuj `allow_download`
+- [x] Tryb zaznaczania (mobile i desktop), licznik
+- [x] Mobile: `navigator.canShare({ files })` → dwa kroki „Przygotuj” → „Zapisz”, paczki po 15 (i max 300 MB)
+- [x] Fallback `<a download>` gdy brak Web Share
+- [x] Desktop: ZIP zaznaczonych (`client-zip`, streaming, pasek postępu, części po max 2 GB)
+- [x] Respektuj `allow_download` (checkbox przy tworzeniu wydarzenia; edycja w ustawieniach — Faza 5)
+- [ ] Test na prawdziwych urządzeniach (iPhone i Android) — do sprawdzenia ręcznie
       **Gotowe gdy:** zapis 10 zdjęć do aplikacji Zdjęcia na iPhonie i do galerii na Androidzie działa.
+
+Uwaga: `allow_download = 0` wyłącza tylko ułatwione pobieranie (UI ukryte, endpoint zwraca 403). Nie chroni przed kopiowaniem: podgląd nadal dostaje linki do oryginałów.
 
 ### Faza 5 — Panel wydarzenia
 
@@ -304,7 +308,8 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
 - [ ] Odświeżanie linków do plików w galerii po wygaśnięciu presigned URL (1 h) — np. ponowne pobranie strony przy błędzie ładowania obrazka
 - [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter
-- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji)
+- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share i ZIP), z odsłoniętym `Content-Length`
+- [ ] Presigned GET z `response-content-disposition` (nazwa pliku z `createDownloadUrl`)
 - [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)
 - [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)

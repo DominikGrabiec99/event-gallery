@@ -23,6 +23,7 @@ export function EventForm({ origin }: { origin: string }) {
   // Pola kontrolowane: React 19 czyści niekontrolowane pola po każdej akcji,
   // więc bez tego data znikałaby po błędzie walidacji.
   const [eventDate, setEventDate] = useState("");
+  const [allowDownload, setAllowDownload] = useState(true);
 
   return (
     <form action={formAction} className="flex flex-col gap-6" noValidate>
@@ -91,6 +92,17 @@ export function EventForm({ origin }: { origin: string }) {
           errors={state.fieldErrors?.eventDate}
         />
       </div>
+
+      <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+        <input
+          type="checkbox"
+          name="allowDownload"
+          checked={allowDownload}
+          onChange={(event) => setAllowDownload(event.target.checked)}
+          className="size-5 accent-primary"
+        />
+        Goście mogą pobierać pliki
+      </label>
 
       <FormError>{state.formError}</FormError>
 

@@ -27,13 +27,14 @@ export default async function GuestGalleryPage({
         token={event.token}
         initialPage={initialPage}
         uploadPath={`/e/${eventRef}/upload`}
+        eventSlug={event.slug}
+        allowDownload={event.allowDownload}
+        footer={
+          isUploadOpen(event) && (
+            <UploadEntry uploadPath={`/e/${eventRef}/upload`} />
+          )
+        }
       />
-      {isUploadOpen(event) && (
-        <UploadEntry
-          uploadPath={`/e/${eventRef}/upload`}
-          className="sticky bottom-0 -mx-3 mt-auto border-t bg-background px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:mx-auto sm:w-full sm:max-w-sm sm:border-0"
-        />
-      )}
     </GuestPage>
   );
 }

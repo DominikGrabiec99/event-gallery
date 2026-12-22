@@ -90,7 +90,10 @@ src/
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
-    hooks/                   # wspólne hooki (usePolledFeed, useNow)
+    hooks/                   # wspólne hooki (usePolledFeed, useNow, useAsyncAction, useBeforeUnloadWarning)
+    async/                   # retryWithBackoff, chunk, mapLimit
+    browser/                 # triggerDownload
+    format/                  # bajty, daty, slug, odmiana liczebników
   components/guest/          # wspólne komponenty ekranów gościa (GuestNameField)
   components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error)
   styles/tokens.css

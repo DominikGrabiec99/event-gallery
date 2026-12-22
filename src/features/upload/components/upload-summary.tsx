@@ -1,6 +1,7 @@
 "use client";
 
 import { Progress } from "@/components/ui/progress";
+import { pluralPl } from "@/lib/format/plural";
 import { summarizeUploads, useUploads } from "../upload-context";
 
 export function UploadSummaryCard() {
@@ -31,10 +32,9 @@ export function UploadSummaryCard() {
       />
       {summary.failed > 0 && finished ? (
         <p role="alert" className="text-sm leading-relaxed text-destructive">
-          {summary.failed === 1
-            ? "Nie udało się wysłać 1 pliku."
-            : `Nie udało się wysłać ${summary.failed} plików.`}{" "}
-          Sprawdź internet i naciśnij „Ponów” przy pliku.
+          Nie udało się wysłać {summary.failed}{" "}
+          {pluralPl(summary.failed, ["pliku", "plików", "plików"])}. Sprawdź
+          internet i naciśnij „Ponów” przy pliku.
         </p>
       ) : (
         <p className="text-sm leading-relaxed text-muted-foreground">

@@ -28,7 +28,13 @@ export async function fillEventName(page: Page, name: string): Promise<void> {
 /** Tworzy wydarzenie przez formularz admina i zwraca link gościa ze strony udostępniania. */
 export async function createEventViaForm(
   page: Page,
-  options: { name: string; type?: string; date?: string; activate?: boolean },
+  options: {
+    name: string;
+    type?: string;
+    date?: string;
+    activate?: boolean;
+    allowDownload?: boolean;
+  },
 ): Promise<string> {
   await page.goto("/admin/events/new");
   await fillEventName(page, options.name);
@@ -37,6 +43,9 @@ export async function createEventViaForm(
   }
   if (options.date) {
     await page.getByLabel(/^Data/).fill(options.date);
+  }
+  if (options.allowDownload === false) {
+    await page.getByLabel("Goście mogą pobierać pliki").uncheck();
   }
   await page
     .getByRole("button", {

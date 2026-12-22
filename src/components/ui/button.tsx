@@ -18,6 +18,9 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // Na ciemnym tle podglądu plików.
+        inverse:
+          "border border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white",
       },
       size: {
         // Rozmiary dopasowane do celów dotyku (min. 44 px, CTA 56 px) — CLAUDE.md, sekcja UX.

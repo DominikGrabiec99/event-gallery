@@ -1,4 +1,6 @@
 import { ApiClientError, apiPostJson } from "@/lib/api/client";
+import { isRetryableStatus } from "@/lib/async/retry";
+import { createStallGuard } from "@/lib/async/stall";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import type { UploadTarget } from "@/lib/storage/types";
 import {
@@ -28,18 +30,10 @@ const PROGRESS = { registered: 0.05, uploaded: 0.95 } as const;
 const NETWORK_ERROR = "Brak połączenia. Wyślemy plik, gdy internet wróci.";
 /** Żądania API bez odpowiedzi przerywamy, żeby nie blokowały slotu kolejki. */
 const API_TIMEOUT_MS = 30_000;
-/** Wysyłka pliku jest przerywana, gdy przez tyle czasu nie przybył żaden bajt. */
-const STALL_TIMEOUT_MS = 45_000;
 
-/** Statusy, przy których warto ponowić automatycznie (sieć, przeciążenie, limit). */
-function isRetryableStatus(status: number): boolean {
-  return (
-    status === 0 ||
-    status === 408 ||
-    status === 409 ||
-    status === 429 ||
-    status >= 500
-  );
+/** Jak wszędzie, plus 409: serwer nie widzi jeszcze całego pliku. */
+function isRetryableUpload(status: number): boolean {
+  return status === 409 || isRetryableStatus(status);
 }
 
 /** Wywołanie API wysyłki; błędy mapowane na UploadError (czy ponawiać). */
@@ -53,7 +47,7 @@ async function apiPost<T>(url: string, body: unknown): Promise<T> {
     if (!(error instanceof ApiClientError)) throw error;
     throw new UploadApiError(
       error.status === 0 ? NETWORK_ERROR : error.message,
-      isRetryableStatus(error.status),
+      isRetryableUpload(error.status),
       error.code,
     );
   }
@@ -80,13 +74,9 @@ function putWithProgress(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    let stallTimer = setTimeout(() => request.abort(), STALL_TIMEOUT_MS);
-    const resetStallTimer = () => {
-      clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => request.abort(), STALL_TIMEOUT_MS);
-    };
+    const stall = createStallGuard(() => request.abort());
     const fail = (retryable: boolean) => {
-      clearTimeout(stallTimer);
+      stall.clear();
       reject(
         new UploadError(
           retryable ? NETWORK_ERROR : UPLOAD_FAILED_MESSAGE,
@@ -100,13 +90,13 @@ function putWithProgress(
       request.setRequestHeader(name, value);
     }
     request.upload.onprogress = (event) => {
-      resetStallTimer();
+      stall.reset();
       if (event.lengthComputable) onProgress(event.loaded / event.total);
     };
     request.onload = () => {
-      clearTimeout(stallTimer);
+      stall.clear();
       if (request.status >= 200 && request.status < 300) resolve();
-      else fail(isRetryableStatus(request.status));
+      else fail(isRetryableUpload(request.status));
     };
     request.onerror = () => fail(true);
     request.onabort = () => fail(true);

@@ -38,6 +38,7 @@ export async function createEvent(
       type: input.type,
       eventDate: input.eventDate ?? null,
       status: input.intent,
+      allowDownload: input.allowDownload,
     })
     .returning();
   return event;

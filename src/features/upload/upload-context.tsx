@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
 import { checkMediaFile, resolveMime } from "@/lib/validation/media";
 import { isPending, UploadQueue, type UploadItem } from "./queue";
 import { createUploadProcessor, type UploadPayload } from "./transport";
@@ -70,12 +71,7 @@ export function UploadProvider({
   }, [queue]);
 
   // Ostrzeżenie przed zamknięciem karty, gdy pliki jeszcze się wysyłają.
-  useEffect(() => {
-    if (!hasPending) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [hasPending]);
+  useBeforeUnloadWarning(hasPending);
 
   const addFiles = useCallback(
     (files: Iterable<File>, options?: { wishId?: string }) => {

@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field-error";
+import { triggerDownload } from "@/lib/browser/trigger-download";
 import { QR_OPTIONS } from "../qr";
 
 const PNG_SIZE_PX = 1024;
@@ -24,10 +25,7 @@ export function DownloadQrButton({
         ...QR_OPTIONS,
         width: PNG_SIZE_PX,
       });
-      const link = document.createElement("a");
-      link.href = dataUrl;
-      link.download = fileName;
-      link.click();
+      triggerDownload(dataUrl, fileName);
       setFailed(false);
     } catch {
       setFailed(true);

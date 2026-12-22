@@ -1,9 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
-import { uploadAsGuest } from "../helpers/guest";
-
-const tiles = (page: Page) =>
-  page.getByRole("list", { name: "Zdjęcia i filmy" }).getByRole("button");
+import {
+  finishUpload,
+  registerUpload,
+  tiles,
+  uploadAsGuest,
+} from "../helpers/guest";
 
 test("gość przegląda galerię, filtruje, ogląda podgląd i usuwa własny plik", async ({
   page,
@@ -139,40 +141,16 @@ test("plik zarejestrowany wcześniej, a wysłany później, też pojawia się po
   const token = guestLink.slice(-10);
   const guestId = "5d3c1f0e-8b7a-4c6d-9e2f-1a2b3c4d5e6f";
   const bytes = Buffer.from("plik-testowy");
-  const register = async () => {
-    const response = await request.post(`/api/e/${token}/uploads`, {
-      data: { mime: "image/jpeg", sizeBytes: bytes.length, guestId },
-    });
-    expect(response.status()).toBe(201);
-    return (await response.json()) as {
-      mediaId: string;
-      original: { url: string };
-    };
-  };
-  const finish = async (upload: {
-    mediaId: string;
-    original: { url: string };
-  }) => {
-    expect((await request.put(upload.original.url, { data: bytes })).ok()).toBe(
-      true,
-    );
-    const done = await request.post(
-      `/api/e/${token}/uploads/${upload.mediaId}/complete`,
-      {
-        data: { guestId },
-      },
-    );
-    expect(done.ok()).toBe(true);
-  };
+  const register = () => registerUpload(request, token, guestId, bytes);
 
   // „Długi film”: zarejestrowany pierwszy, ale skończy się po drugim pliku.
   const slow = await register();
   const fast = await register();
-  await finish(fast);
+  await finishUpload(request, fast);
 
   await page.goto(`${guestLink}/gallery`);
   await expect(tiles(page)).toHaveCount(1);
 
-  await finish(slow);
+  await finishUpload(request, slow);
   await expect(tiles(page)).toHaveCount(2, { timeout: 25_000 });
 });

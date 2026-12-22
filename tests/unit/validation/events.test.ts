@@ -15,7 +15,11 @@ describe("createEventSchema", () => {
       ...valid,
       name: "  Wesele Ani  ",
     });
-    expect(result).toEqual({ ...valid, name: "Wesele Ani" });
+    expect(result).toEqual({
+      ...valid,
+      name: "Wesele Ani",
+      allowDownload: false,
+    });
   });
 
   it("traktuje pustą datę jako brak daty", () => {
@@ -39,5 +43,10 @@ describe("createEventSchema", () => {
     expect(result.error?.issues[0]?.message).toBe(
       "Nazwa musi mieć co najmniej 2 znaki.",
     );
+  });
+
+  it("czyta checkbox pobierania z formularza", () => {
+    const parsed = createEventSchema.parse({ ...valid, allowDownload: "on" });
+    expect(parsed.allowDownload).toBe(true);
   });
 });
