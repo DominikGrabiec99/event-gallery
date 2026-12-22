@@ -1,3 +1,7 @@
 # Skopiuj do .dev.vars (plik jest w .gitignore).
 # Lokalnie panel admina działa bez Cloudflare Access (używane od Fazy 1).
 ADMIN_DEV_BYPASS=1
+
+# Opcjonalnie: stały adres do linków i kodów QR. Przy testach z telefonu w tej
+# samej sieci Wi-Fi wpisz IP komputera, np. http://192.168.0.10:3000
+# APP_URL=

@@ -18,6 +18,7 @@ Wersja Next.js (16.5) jest nowsza niż dane treningowe modeli — zasady z `AGEN
 - Baza: Cloudflare D1 (SQLite) + Drizzle ORM, migracje w `drizzle/`
 - Walidacja: Zod (współdzielone schematy klient/serwer)
 - Style: Tailwind CSS z tokenami z `src/styles/tokens.css`
+- Komponenty UI: shadcn/ui (styl new-york, Radix) w `src/components/ui`, ikony `lucide-react`, klasy łączone przez `cn()` z `src/lib/utils/cn.ts`
 - Testy: Vitest (unit), Playwright (e2e, profile mobilne iPhone + Pixel)
 - Jakość: Knip (nieużywane pliki, eksporty, typy i zależności), jscpd (duplikaty kodu)
 - Admin chroniony przez Cloudflare Access (ścieżki `/admin*` i `/api/admin*`)
@@ -90,7 +91,7 @@ src/
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod
     guest/                   # guestId + guestName w localStorage
-  components/ui/             # Button, Input, Tabs, Toggle, ProgressBar, Sheet
+  components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error)
   styles/tokens.css
 drizzle/                     # migracje
 tests/
@@ -115,6 +116,8 @@ tests/
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.
+- Komponenty shadcn: dodawaj przez `npx shadcn@latest add <nazwa>` (`components.json` jest skonfigurowany), a gdy CLI nie ma dostępu do sieci, kopiuj źródło z repo `shadcn-ui/ui` (`apps/v4/registry/new-york-v4/ui`). Po dodaniu: rozmiary min. 44 px (`h-11`), usuń nieużywane eksporty (Knip).
+- Admin: mutacje przez Server Actions w `src/features/<obszar>/actions.ts`; każda zaczyna się od `await requireAdmin()` i waliduje dane Zodem. API REST (`/api/e/*`) jest dla gościa.
 
 ## UX — obowiązkowe
 
@@ -131,7 +134,7 @@ Każdy widok i każda akcja asynchroniczna musi mieć stany: loading, empty, err
 - Tło `#FFFFFF`, powierzchnia `#F2F0EC`, ramki `#D6D3CC`, tekst `#161616`, tekst drugorzędny `#5F5D58`, błąd `#A3361F`
 - Akcent: `--color-accent` = `#2F4A3A` (TODO: kolor do potwierdzenia, zmieniany tylko w `tokens.css`)
 - Fonty: Inter (UI, klasa `font-sans`), Instrument Serif (tylko nazwy wydarzeń i tytuły, klasa `font-display`), self-hosted przez `@fontsource` (bez pobierania z Google przy buildzie)
-- Tokeny Tailwind: `bg-surface`, `text-text-muted`, `border-border`, `bg-accent`, `text-on-accent`, `rounded-md`, `h-cta` itd. — nie używaj surowych kolorów hex w komponentach
+- Tokeny mają nazwy shadcn: `primary` = kolor marki (zieleń), `secondary`/`accent` = powierzchnia `#F2F0EC`, `muted` = tło sekcji, `muted-foreground` = tekst drugorzędny, `destructive` = błąd, `border`, `input`, `ring`. Klasy: `bg-primary`, `text-muted-foreground`, `border-border` itd. — nie używaj surowych kolorów hex w komponentach
 - Promienie: 10 / 14 / 16 px; przyciski 56 px wysokości na mobile
 
 ## Workflow agentów

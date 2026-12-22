@@ -1,23 +1,17 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "../styles/tokens.css";
 
 @layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
   }
 
   body {
-    margin: 0;
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-family: var(--font-sans);
-  }
-
-  a {
-    color: var(--color-accent);
-  }
-
-  a:hover {
-    color: var(--color-accent-hover);
+    @apply bg-background font-sans text-foreground;
   }
 }
