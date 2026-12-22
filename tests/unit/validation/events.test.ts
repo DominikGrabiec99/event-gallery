@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectRejectedField } from "../../helpers/schema";
 import { createEventSchema } from "@/lib/validation/events";
 
 const valid = {
@@ -30,9 +31,7 @@ describe("createEventSchema", () => {
     [{ eventDate: "17.06.2028" }, "eventDate"],
     [{ intent: "closed" }, "intent"],
   ])("odrzuca %j (pole %s)", (override, field) => {
-    const result = createEventSchema.safeParse({ ...valid, ...override });
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.path).toEqual([field]);
+    expectRejectedField(createEventSchema, { ...valid, ...override }, field);
   });
 
   it("zwraca polski komunikat dla zbyt krótkiej nazwy", () => {

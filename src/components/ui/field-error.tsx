@@ -1,8 +1,17 @@
 /** Komunikat błędu pod polem formularza (powiązany przez aria-describedby). */
-export function FieldError({ id, errors }: { id?: string; errors?: string[] }) {
+export function FieldError({
+  id,
+  role,
+  errors,
+}: {
+  id?: string;
+  /** „alert”, gdy błąd pojawia się od razu po akcji i ma być ogłoszony. */
+  role?: "alert";
+  errors?: string[];
+}) {
   if (!errors?.length) return null;
   return (
-    <p id={id} className="text-sm text-destructive">
+    <p id={id} role={role} className="text-sm text-destructive">
       {errors[0]}
     </p>
   );

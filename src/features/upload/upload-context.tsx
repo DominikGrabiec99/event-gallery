@@ -16,7 +16,7 @@ import { createUploadProcessor, type UploadPayload } from "./transport";
 type UploadsValue = {
   items: readonly UploadItem<UploadPayload>[];
   uploadOpen: boolean;
-  addFiles(files: Iterable<File>): void;
+  addFiles(files: Iterable<File>, options?: { wishId?: string }): void;
   retry(id: string): void;
   remove(id: string): void;
 };
@@ -78,7 +78,7 @@ export function UploadProvider({
   }, [hasPending]);
 
   const addFiles = useCallback(
-    (files: Iterable<File>) => {
+    (files: Iterable<File>, options?: { wishId?: string }) => {
       queue.add(
         [...files].map((file) => {
           const mime = resolveMime(file);
@@ -89,7 +89,7 @@ export function UploadProvider({
           return {
             name: file.name,
             sizeBytes: file.size,
-            payload: { file, mime },
+            payload: { file, mime, wishId: options?.wishId },
             rejectMessage: problem?.message,
           };
         }),

@@ -15,3 +15,13 @@ export function thumbKey(eventId: string, mediaId: string): string {
 
 /** JPEG, bo Safari na starszych iPhone’ach nie koduje WebP z canvas. */
 export const THUMB_MIME = "image/jpeg";
+
+/** Wszystkie obiekty storage pliku (oryginał i miniatura, jeśli jest). */
+export function mediaObjectKeys(record: {
+  originalKey: string;
+  thumbKey: string | null;
+}): string[] {
+  return record.thumbKey
+    ? [record.originalKey, record.thumbKey]
+    : [record.originalKey];
+}

@@ -2,11 +2,11 @@ import { notFound } from "next/navigation";
 import { GuestPage } from "@/features/events/components/guest-page";
 import { isUploadOpen, loadGuestEvent } from "@/features/events/guest";
 import { guestGalleryLabel } from "@/features/events/labels";
-import { GuestNameField } from "@/features/upload/components/guest-name-field";
+import { GuestNameField } from "@/components/guest/guest-name-field";
 import { UploadEntry } from "@/features/upload/components/upload-entry";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { LayoutGrid } from "lucide-react";
+import { BookHeart, LayoutGrid } from "lucide-react";
 import { formatEventDate } from "@/lib/format/date";
 
 const DRAFT_MESSAGE =
@@ -51,17 +51,31 @@ export default async function GuestStartPage({
       {uploadOpen ? (
         <>
           <p className="leading-relaxed text-foreground/85">
-            Dodaj zdjęcia i filmy z tego dnia. Wszyscy goście zobaczą je w
-            galerii.
+            Dodaj zdjęcia i filmy z tego dnia albo zostaw życzenia w księdze
+            gości. Wszyscy zobaczą je od razu.
           </p>
           <GuestNameField />
           <UploadEntry uploadPath={`/e/${eventRef}/upload`} className="mt-auto">
-            <Button asChild variant="outline" size="lg">
-              <Link href={`/e/${eventRef}/gallery`}>
-                <LayoutGrid aria-hidden />
-                Galeria
-              </Link>
-            </Button>
+            <div
+              className={
+                event.guestbookEnabled ? "grid grid-cols-2 gap-3" : "grid"
+              }
+            >
+              <Button asChild variant="outline" size="lg">
+                <Link href={`/e/${eventRef}/gallery`}>
+                  <LayoutGrid aria-hidden />
+                  Galeria
+                </Link>
+              </Button>
+              {event.guestbookEnabled && (
+                <Button asChild variant="outline" size="lg">
+                  <Link href={`/e/${eventRef}/wishes`}>
+                    <BookHeart aria-hidden />
+                    Księga gości
+                  </Link>
+                </Button>
+              )}
+            </div>
           </UploadEntry>
           <p className="text-center text-xs text-muted-foreground">
             Bez logowania · filmy do {event.maxVideoSeconds} s

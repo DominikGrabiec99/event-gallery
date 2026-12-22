@@ -88,8 +88,10 @@ src/
     storage/                 # StorageAdapter, LocalStorageAdapter, (Faza 8: R2), klucze obiektów
     cloudflare/              # getEnv() — jedyny dostęp do bindingów
     api/                     # apiError() i wspólne helpery API
-    validation/              # schematy Zod
+    validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
+    hooks/                   # wspólne hooki (usePolledFeed, useNow)
+  components/guest/          # wspólne komponenty ekranów gościa (GuestNameField)
   components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error)
   styles/tokens.css
 drizzle/                     # migracje

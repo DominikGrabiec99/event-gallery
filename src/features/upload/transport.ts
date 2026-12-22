@@ -19,6 +19,8 @@ export type UploadPayload = {
   file: File;
   /** null = nieobsługiwany format (plik odrzucony już przy dodawaniu). */
   mime: MediaMime | null;
+  /** Załącznik wpisu w księdze gości. */
+  wishId?: string;
 };
 
 /** Udział etapów w pasku postępu: rejestracja / oryginał / potwierdzenie. */
@@ -179,6 +181,7 @@ export function createUploadProcessor(options: {
       guestId: getGuestId(),
       guestName: getGuestName() || undefined,
       thumbSizeBytes: info.thumb?.size,
+      wishId: item.payload.wishId,
     });
     context.onProgress(PROGRESS.registered);
 

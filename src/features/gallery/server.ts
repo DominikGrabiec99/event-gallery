@@ -1,31 +1,27 @@
-import {
-  and,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  lt,
-  or,
-  type SQL,
-} from "drizzle-orm";
-import { apiError, mediaNotFound } from "@/lib/api/errors";
+import { and, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
-import { findGuestMedia } from "@/lib/db/queries/media";
+import { deleteMediaRecords, findGuestMedia } from "@/lib/db/queries/media";
 import { media, type EventRecord, type MediaRecord } from "@/lib/db/schema";
 import type { StorageAdapter } from "@/lib/storage/types";
 import {
-  encodeCursor,
-  GALLERY_PAGE_SIZE,
-  type GalleryItem,
-  type GalleryPage,
-  type GalleryQuery,
+  FEED_FETCH_LIMIT,
+  feedConditions,
+  feedOrder,
+  toFeedPage,
+} from "@/lib/db/queries/feed";
+import type {
+  GalleryItem,
+  GalleryPage,
+  GalleryQuery,
 } from "@/lib/validation/gallery";
 
 function filterConditions(event: EventRecord, query: GalleryQuery): SQL[] {
   const conditions: SQL[] = [
     eq(media.eventId, event.id),
     isNotNull(media.publishedAt),
+    // Załączniki księgi gości są widoczne tylko przy wpisach.
+    isNull(media.wishId),
   ];
   if (query.filter === "mine" && query.guestId) {
     // Własne pliki gość widzi także przed akceptacją organizatora.
@@ -40,7 +36,7 @@ function filterConditions(event: EventRecord, query: GalleryQuery): SQL[] {
   return conditions;
 }
 
-async function toGalleryItem(
+export async function toGalleryItem(
   record: MediaRecord,
   event: EventRecord,
   storage: StorageAdapter,
@@ -73,38 +69,17 @@ export async function listGallery(
   event: EventRecord,
   query: GalleryQuery,
 ): Promise<GalleryPage> {
-  const conditions = filterConditions(event, query);
-  if (query.since !== undefined) {
-    // >=, bo dwa pliki mogą trafić do galerii w tej samej milisekundzie (klient usuwa duplikaty).
-    conditions.push(gte(media.publishedAt, query.since));
-  }
-  if (query.cursor) {
-    const { publishedAt, id } = query.cursor;
-    conditions.push(
-      or(
-        lt(media.publishedAt, publishedAt),
-        and(eq(media.publishedAt, publishedAt), lt(media.id, id)),
-      )!,
-    );
-  }
-
   const records = await db
     .select()
     .from(media)
-    .where(and(...conditions))
-    .orderBy(desc(media.publishedAt), desc(media.id))
-    .limit(GALLERY_PAGE_SIZE + 1);
-
-  const page = records.slice(0, GALLERY_PAGE_SIZE);
-  const items = await Promise.all(
-    page.map((record) => toGalleryItem(record, event, storage, query.guestId)),
+    .where(
+      and(...filterConditions(event, query), ...feedConditions(media, query)),
+    )
+    .orderBy(...feedOrder(media))
+    .limit(FEED_FETCH_LIMIT);
+  return toFeedPage(records, (record) =>
+    toGalleryItem(record, event, storage, query.guestId),
   );
-  const last = items.at(-1);
-  return {
-    items,
-    nextCursor:
-      records.length > GALLERY_PAGE_SIZE && last ? encodeCursor(last) : null,
-  };
 }
 
 /** Usuwa własny plik gościa: rekord i obiekty w storage. */
@@ -120,20 +95,13 @@ export async function deleteOwnMedia(
     mediaId,
     guestId,
   });
-  if (!record) return mediaNotFound();
-  try {
-    await storage.delete([
-      record.originalKey,
-      ...(record.thumbKey ? [record.thumbKey] : []),
-    ]);
-  } catch (error) {
-    console.error("deleteOwnMedia storage failed", error);
-    return apiError(
-      500,
-      "DELETE_FAILED",
-      "Nie udało się usunąć pliku. Spróbuj ponownie.",
-    );
-  }
-  await db.delete(media).where(eq(media.id, mediaId));
-  return new Response(null, { status: 204 });
+  // Załącznik wpisu usuwa się razem z wpisem w księdze gości.
+  if (!record || record.wishId) return mediaNotFound();
+  const failed = await deleteMediaRecords(
+    db,
+    storage,
+    [record],
+    "Nie udało się usunąć pliku. Spróbuj ponownie.",
+  );
+  return failed ?? new Response(null, { status: 204 });
 }
