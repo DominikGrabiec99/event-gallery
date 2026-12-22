@@ -111,12 +111,12 @@ tests/
 - Każde wejście API walidowane schematem Zod z `src/lib/validation`; te same schematy na kliencie.
 - Odpowiedzi błędów API: `{ error: { code: string, message: string, field?: string } }`; `message` po polsku i zrozumiały dla gościa.
 - W produkcji pliki nie przechodzą przez Workera: upload i download idą bezpośrednio do/z R2 przez presigned URL (lokalnie obsługuje to `LocalStorageAdapter`).
-- Klucze R2: `events/<eventId>/originals/<mediaId>.<ext>` i `events/<eventId>/thumbs/<mediaId>.webp`.
+- Klucze R2: `events/<eventId>/originals/<mediaId>.<ext>` i `events/<eventId>/thumbs/<mediaId>.jpg`.
 - Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.
-- Komponenty shadcn: dodawaj przez `npx shadcn@latest add <nazwa>` (`components.json` jest skonfigurowany), a gdy CLI nie ma dostępu do sieci, kopiuj źródło z repo `shadcn-ui/ui` (`apps/v4/registry/new-york-v4/ui`). Po dodaniu: rozmiary min. 44 px (`h-11`), usuń nieużywane eksporty (Knip).
+- Komponenty shadcn: dodawaj przez `npx shadcn@latest add <nazwa>` (`components.json` jest skonfigurowany), a gdy CLI nie ma dostępu do sieci, kopiuj źródło z repo `shadcn-ui/ui` (`apps/v4/registry/new-york-v4/ui`). Po dodaniu: rozmiary min. 44 px (`h-11`). Nieużywane eksporty w `src/components/ui` są dozwolone (wyjątek w `knip.ts`, zaakceptowany) — nie przycinaj komponentów shadcn; nieużywane całe pliki nadal usuwamy.
 - Admin: mutacje przez Server Actions w `src/features/<obszar>/actions.ts`; każda zaczyna się od `await requireAdmin()` i waliduje dane Zodem. API REST (`/api/e/*`) jest dla gościa.
 
 ## UX — obowiązkowe

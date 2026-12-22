@@ -26,3 +26,6 @@
 npm-debug.log*
 *.tsbuildinfo
 next-env.d.ts
+
+# lokalne konfiguracje Playwrighta (np. system Chrome)
+pw.local.config.ts

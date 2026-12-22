@@ -27,7 +27,7 @@ test("admin tworzy wydarzenie i dostaje działający link z kodem QR", async ({
 
   await page.goto(guestLink);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(page.getByText(/Galeria jest gotowa/)).toBeVisible();
+  await expect(page.getByLabel("Dodaj zdjęcia i filmy")).toBeAttached();
 });
 
 test("formularz pokazuje błąd przy zbyt krótkiej nazwie", async ({ page }) => {

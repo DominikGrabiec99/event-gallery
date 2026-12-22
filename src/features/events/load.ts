@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db/client";
 import type { EventRecord } from "@/lib/db/schema";
 import { getAppOrigin } from "@/lib/http/origin";
-import { eventIdSchema } from "@/lib/validation/events";
+import { idSchema } from "@/lib/validation/common";
 import { requireAdmin } from "@/features/admin/auth";
 import { getEventById } from "./queries";
 import { eventPath } from "./ref";
@@ -12,7 +12,7 @@ export async function loadAdminEvent(
   id: string,
 ): Promise<{ event: EventRecord; guestUrl: string }> {
   await requireAdmin();
-  if (!eventIdSchema.safeParse(id).success) notFound();
+  if (!idSchema.safeParse(id).success) notFound();
   const event = await getEventById(getDb(), id);
   if (!event) notFound();
   return { event, guestUrl: `${await getAppOrigin()}${eventPath(event)}` };

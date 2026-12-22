@@ -1,5 +1,11 @@
 import { sql } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 export const EVENT_TYPES = [
   "wedding",
@@ -42,3 +48,48 @@ export const events = sqliteTable("events", {
 });
 
 export type EventRecord = typeof events.$inferSelect;
+
+export const MEDIA_KINDS = ["photo", "video"] as const;
+export const MEDIA_STATUSES = [
+  "uploading",
+  "pending",
+  "visible",
+  "hidden",
+  "failed",
+] as const;
+
+export const media = sqliteTable(
+  "media",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: MEDIA_KINDS }).notNull(),
+    status: text("status", { enum: MEDIA_STATUSES })
+      .notNull()
+      .default("uploading"),
+    originalKey: text("original_key").notNull(),
+    /** null, gdy przeglądarka nie zrobiła miniatury (np. HEIC na Androidzie). */
+    thumbKey: text("thumb_key"),
+    mime: text("mime").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    durationS: real("duration_s"),
+    /** Losowy identyfikator gościa z localStorage (bez logowania). */
+    guestId: text("guest_id").notNull(),
+    guestName: text("guest_name"),
+    /** SHA-256(IP + id wydarzenia) — tylko do limitu wysyłek, bez przechowywania IP. */
+    uploaderHash: text("uploader_hash").notNull(),
+    takenAt: integer("taken_at"),
+    createdAt: integer("created_at").notNull().default(nowMs),
+  },
+  (table) => [
+    index("media_event_created_idx").on(table.eventId, table.createdAt),
+    index("media_guest_created_idx").on(table.guestId, table.createdAt),
+    index("media_uploader_created_idx").on(table.uploaderHash, table.createdAt),
+  ],
+);
+
+export type MediaRecord = typeof media.$inferSelect;

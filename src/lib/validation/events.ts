@@ -15,7 +15,4 @@ export const createEventSchema = z.object({
   intent: z.enum(["draft", "active"]),
 });
 
-/** Identyfikator wydarzenia (UUID) z adresu albo formularza. */
-export const eventIdSchema = z.uuid();
-
 export type CreateEventInput = z.infer<typeof createEventSchema>;

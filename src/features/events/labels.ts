@@ -24,3 +24,8 @@ export function formatEventMeta(
     ? `${type} · ${formatEventDate(event.eventDate)}`
     : type;
 }
+
+/** Nagłówek nad nazwą wydarzenia na stronach gościa. */
+export function guestGalleryLabel(type: EventRecord["type"]): string {
+  return type === "wedding" ? "Galeria weselna" : "Galeria wydarzenia";
+}

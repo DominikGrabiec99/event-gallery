@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
 import { getDb } from "@/lib/db/client";
-import { createEventSchema, eventIdSchema } from "@/lib/validation/events";
+import { idSchema } from "@/lib/validation/common";
+import { createEventSchema } from "@/lib/validation/events";
 import { z } from "zod";
 import { activateEvent, createEvent, rotateEventToken } from "./queries";
 
@@ -40,7 +41,7 @@ async function updateEvent(
   update: (id: string) => Promise<void>,
 ): Promise<void> {
   await requireAdmin();
-  const id = eventIdSchema.parse(formData.get("id"));
+  const id = idSchema.parse(formData.get("id"));
   await update(id);
   revalidatePath("/admin");
   revalidatePath(`/admin/events/${id}/share`);
