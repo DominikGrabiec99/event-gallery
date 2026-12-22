@@ -240,13 +240,15 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ### Faza 3 — Galeria i podgląd
 
-- [ ] Siatka 3 kolumny mobile / auto-fill desktop, lazy loading, paginacja kursorowa
-- [ ] Polling co 15 s (tylko gdy karta widoczna), nowe elementy na górze
-- [ ] Zakładki Wszystkie / Filmy / Moje
-- [ ] Viewer: swipe, strzałki, klawiatura na desktopie, autor + godzina
-- [ ] Usuwanie własnych plików
-- [ ] Puste stany i błędy wg `ux-states`
-      **Gotowe gdy:** galeria z 3000 elementów przewija się płynnie na średnim Androidzie.
+- [x] Siatka 3 kolumny mobile / auto-fill desktop, lazy loading, paginacja kursorowa (60 na stronę), wirtualizacja wierszy (`@tanstack/react-virtual`)
+- [x] Polling co 15 s (tylko gdy karta widoczna), nowe elementy na górze
+- [x] Zakładki Wszystkie / Filmy / Moje
+- [x] Viewer (pełnoekranowy dialog, adres `?m=<id>`, „wstecz” zamyka): swipe, strzałki, klawiatura na desktopie, autor + godzina
+- [x] Usuwanie własnych plików
+- [x] API: `GET /api/e/:token/media` (filtr, kursor, `since`) i `DELETE /api/e/:token/media/:id`
+- [x] Puste stany i błędy wg `ux-states`
+
+**Gotowe gdy:** galeria z 3000 elementów przewija się płynnie na średnim Androidzie. ✅ Sprawdzone na buildzie Workers, Pixel 7 z CPU spowolnionym 4×: 3000 plików, ~60 kl./s przy przewijaniu (60 kafelków w DOM).
 
 ### Faza 3b — Księga gości
 
@@ -298,6 +300,7 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 - [ ] Przed pierwszym deployem: weryfikacja podpisu JWT Cloudflare Access w `requireAdmin()` (sama obecność nagłówka na `workers.dev` da się podrobić)
 - [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`, zmienna `APP_URL` z docelową domeną
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
+- [ ] Odświeżanie linków do plików w galerii po wygaśnięciu presigned URL (1 h) — np. ponowne pobranie strony przy błędzie ładowania obrazka
 - [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter
 - [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji)
 - [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)

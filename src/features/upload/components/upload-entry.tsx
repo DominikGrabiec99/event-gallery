@@ -3,17 +3,29 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { cn } from "@/lib/utils/cn";
 import { summarizeUploads, useUploads } from "../upload-context";
 import { FilePickerButton } from "./file-picker-button";
 
-/** Wybór plików na ekranie startowym od razu przenosi na ekran wysyłania. */
-export function StartActions({ uploadPath }: { uploadPath: string }) {
+/**
+ * Wejście do wysyłania (start, galeria): stan trwającej wysyłki + wybór plików,
+ * który od razu przenosi na ekran wysyłania.
+ */
+export function UploadEntry({
+  uploadPath,
+  className,
+  children,
+}: {
+  uploadPath: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
   const router = useRouter();
   const { items } = useUploads();
   const summary = summarizeUploads(items);
 
   return (
-    <div className="mt-auto flex flex-col gap-3">
+    <div className={cn("flex flex-col gap-3", className)}>
       {summary.total > 0 && (
         <Link
           href={uploadPath}
@@ -30,6 +42,7 @@ export function StartActions({ uploadPath }: { uploadPath: string }) {
       <FilePickerButton onPicked={() => router.push(uploadPath)}>
         Dodaj zdjęcia i filmy
       </FilePickerButton>
+      {children}
     </div>
   );
 }

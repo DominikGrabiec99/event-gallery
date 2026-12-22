@@ -62,8 +62,7 @@ src/
     e/[eventRef]/            # strony gościa (eventRef = "<slug>-<token>")
       page.tsx               # start
       upload/page.tsx
-      gallery/page.tsx
-      m/[mediaId]/page.tsx   # podgląd pojedynczego pliku
+      gallery/page.tsx       # galeria; podgląd pliku jako dialog `?m=<mediaId>`
       wishes/page.tsx        # księga gości – lista
       wishes/new/page.tsx    # księga gości – nowy wpis
     admin/                   # panel admina (Cloudflare Access)
@@ -85,7 +84,7 @@ src/
     events/                  # tworzenie wydarzeń, tokeny, QR
     admin/                   # moderacja, ustawienia, statystyki
   lib/
-    db/                      # schema.ts, client.ts, queries/
+    db/                      # schema.ts, client.ts, queries/ (zapytania współdzielone przez kilka obszarów)
     storage/                 # StorageAdapter, LocalStorageAdapter, (Faza 8: R2), klucze obiektów
     cloudflare/              # getEnv() — jedyny dostęp do bindingów
     api/                     # apiError() i wspólne helpery API

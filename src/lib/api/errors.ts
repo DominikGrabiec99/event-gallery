@@ -14,3 +14,8 @@ export function apiError(
   };
   return Response.json(body, { status });
 }
+
+/** Wspólna odpowiedź, gdy plik nie istnieje albo nie należy do gościa. */
+export function mediaNotFound(): Response {
+  return apiError(404, "MEDIA_NOT_FOUND", "Nie znaleziono pliku.");
+}

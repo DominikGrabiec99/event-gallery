@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from "@/lib/api/errors";
+import { ApiClientError, apiPostJson } from "@/lib/api/client";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import type { UploadTarget } from "@/lib/storage/types";
 import {
@@ -40,7 +40,24 @@ function isRetryableStatus(status: number): boolean {
   );
 }
 
-class ApiRequestError extends UploadError {
+/** Wywołanie API wysyłki; błędy mapowane na UploadError (czy ponawiać). */
+async function apiPost<T>(url: string, body: unknown): Promise<T> {
+  try {
+    return await apiPostJson<T>(url, body, {
+      fallbackMessage: UPLOAD_FAILED_MESSAGE,
+      timeoutMs: API_TIMEOUT_MS,
+    });
+  } catch (error) {
+    if (!(error instanceof ApiClientError)) throw error;
+    throw new UploadApiError(
+      error.status === 0 ? NETWORK_ERROR : error.message,
+      isRetryableStatus(error.status),
+      error.code,
+    );
+  }
+}
+
+class UploadApiError extends UploadError {
   constructor(
     message: string,
     retryable: boolean,
@@ -48,30 +65,6 @@ class ApiRequestError extends UploadError {
   ) {
     super(message, retryable);
   }
-}
-
-async function apiPost<T>(url: string, body: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(API_TIMEOUT_MS),
-    });
-  } catch {
-    throw new UploadError(NETWORK_ERROR, true);
-  }
-  if (response.ok) return (await response.json()) as T;
-
-  const error = (await response
-    .json()
-    .catch(() => null)) as ApiErrorBody | null;
-  throw new ApiRequestError(
-    error?.error.message ?? UPLOAD_FAILED_MESSAGE,
-    isRetryableStatus(response.status),
-    error?.error.code,
-  );
 }
 
 /**
@@ -142,7 +135,7 @@ export function createUploadProcessor(options: {
     } catch (error) {
       // Plik nie dotarł w całości — następna próba wyśle go od nowa.
       if (
-        error instanceof ApiRequestError &&
+        error instanceof UploadApiError &&
         error.code === "UPLOAD_INCOMPLETE"
       ) {
         uploadedMediaIds.delete(file);

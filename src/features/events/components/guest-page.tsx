@@ -1,7 +1,21 @@
+import { cn } from "@/lib/utils/cn";
+
 /** Wspólny układ stron gościa: wąska kolumna pod telefon. */
-export function GuestPage({ children }: { children: React.ReactNode }) {
+export function GuestPage({
+  children,
+  wide = false,
+}: {
+  children: React.ReactNode;
+  /** Szerszy układ na komputerze (galeria). */
+  wide?: boolean;
+}) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-5 px-6 pt-7 pb-6">
+    <main
+      className={cn(
+        "mx-auto flex min-h-dvh w-full max-w-md flex-col gap-5 px-6 pt-7 pb-6",
+        wide && "px-3 sm:max-w-6xl sm:px-8",
+      )}
+    >
       {children}
     </main>
   );

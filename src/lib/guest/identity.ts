@@ -7,6 +7,8 @@
 import { randomUuid } from "@/lib/utils/uuid";
 
 export const GUEST_NAME_MAX_LENGTH = 60;
+/** Nagłówek z guestId w zapytaniach GET (zamiast parametru w adresie). */
+export const GUEST_ID_HEADER = "x-guest-id";
 
 const GUEST_ID_KEY = "event-gallery:guest-id";
 const GUEST_NAME_KEY = "event-gallery:guest-name";

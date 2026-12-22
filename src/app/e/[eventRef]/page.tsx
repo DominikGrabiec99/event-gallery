@@ -3,7 +3,10 @@ import { GuestPage } from "@/features/events/components/guest-page";
 import { isUploadOpen, loadGuestEvent } from "@/features/events/guest";
 import { guestGalleryLabel } from "@/features/events/labels";
 import { GuestNameField } from "@/features/upload/components/guest-name-field";
-import { StartActions } from "@/features/upload/components/start-actions";
+import { UploadEntry } from "@/features/upload/components/upload-entry";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { LayoutGrid } from "lucide-react";
 import { formatEventDate } from "@/lib/format/date";
 
 const DRAFT_MESSAGE =
@@ -52,15 +55,32 @@ export default async function GuestStartPage({
             galerii.
           </p>
           <GuestNameField />
-          <StartActions uploadPath={`/e/${eventRef}/upload`} />
+          <UploadEntry uploadPath={`/e/${eventRef}/upload`} className="mt-auto">
+            <Button asChild variant="outline" size="lg">
+              <Link href={`/e/${eventRef}/gallery`}>
+                <LayoutGrid aria-hidden />
+                Galeria
+              </Link>
+            </Button>
+          </UploadEntry>
           <p className="text-center text-xs text-muted-foreground">
             Bez logowania · filmy do {event.maxVideoSeconds} s
           </p>
         </>
       ) : (
-        <p className="leading-relaxed">
-          {event.status === "draft" ? DRAFT_MESSAGE : CLOSED_MESSAGE}
-        </p>
+        <>
+          <p className="leading-relaxed">
+            {event.status === "draft" ? DRAFT_MESSAGE : CLOSED_MESSAGE}
+          </p>
+          {event.status !== "draft" && (
+            <Button asChild variant="outline" size="lg" className="mt-auto">
+              <Link href={`/e/${eventRef}/gallery`}>
+                <LayoutGrid aria-hidden />
+                Zobacz galerię
+              </Link>
+            </Button>
+          )}
+        </>
       )}
     </GuestPage>
   );

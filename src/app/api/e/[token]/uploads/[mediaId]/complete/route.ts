@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { completeUpload, getUploadEvent } from "@/features/upload/server";
-import { apiError } from "@/lib/api/errors";
+import { mediaNotFound } from "@/lib/api/errors";
 import { parseJsonBody } from "@/lib/api/request";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
@@ -13,7 +13,7 @@ export async function POST(
 ) {
   const { token, mediaId } = await ctx.params;
   if (!idSchema.safeParse(mediaId).success) {
-    return apiError(404, "MEDIA_NOT_FOUND", "Nie znaleziono wysyłanego pliku.");
+    return mediaNotFound();
   }
   const db = getDb();
   const event = await getUploadEvent(db, token);
