@@ -4,22 +4,12 @@
  * bo wydrukowane kody QR muszą działać (CLAUDE.md).
  */
 
+import { toAsciiSlug } from "../../lib/format/slug";
+
 const TOKEN_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 export const TOKEN_LENGTH = 10;
 const SLUG_MAX_LENGTH = 40;
 const FALLBACK_SLUG = "wydarzenie";
-
-const POLISH_CHARS: Record<string, string> = {
-  ą: "a",
-  ć: "c",
-  ę: "e",
-  ł: "l",
-  ń: "n",
-  ó: "o",
-  ś: "s",
-  ź: "z",
-  ż: "z",
-};
 
 /** Losowy token [a-z0-9]{10} z bezpiecznego generatora (Web Crypto). */
 export function generateToken(): string {
@@ -38,16 +28,7 @@ export function generateToken(): string {
 
 /** „30. urodziny Kuby!” → „30-urodziny-kuby”. */
 export function slugify(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[ąćęłńóśźż]/g, (char) => POLISH_CHARS[char] ?? char)
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, SLUG_MAX_LENGTH)
-    .replace(/-+$/g, "");
-  return slug || FALLBACK_SLUG;
+  return toAsciiSlug(name, SLUG_MAX_LENGTH) || FALLBACK_SLUG;
 }
 
 export function eventPath(event: { slug: string; token: string }): string {

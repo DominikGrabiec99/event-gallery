@@ -37,6 +37,8 @@ type MediaViewerProps = {
   onClose(): void;
   /** Brak = bez przycisku „Usuń” (np. załącznik wpisu usuwa się razem z wpisem). */
   onDelete?(mediaId: string): Promise<void>;
+  /** Przycisk pobierania (tylko galeria z włączonym pobieraniem). */
+  renderDownload?(item: GalleryItem): React.ReactNode;
 };
 
 const navButton =
@@ -50,6 +52,7 @@ export function MediaViewer({
   onNavigate,
   onClose,
   onDelete,
+  renderDownload,
 }: MediaViewerProps) {
   const item = items[index];
   const swipeStart = useRef<number | null>(null);
@@ -94,6 +97,8 @@ export function MediaViewer({
         onKeyDown={(event) => {
           // Strzałki nie przełączają plików przy otwartym potwierdzeniu ani w odtwarzaczu filmu.
           if (confirmTarget || event.target instanceof HTMLVideoElement) return;
+          // Zdarzenia z okien otwartych nad podglądem (portal) nas nie dotyczą.
+          if (!event.currentTarget.contains(event.target as Node)) return;
           if (event.key === "ArrowLeft") go(-1);
           if (event.key === "ArrowRight") go(1);
         }}
@@ -169,41 +174,43 @@ export function MediaViewer({
                   " · czeka na akceptację organizatora"}
               </p>
             </div>
-            {item.mine && onDelete && (
-              <AlertDialog
-                open={confirmTarget !== null}
-                onOpenChange={(open) => setConfirmTarget(open ? item.id : null)}
-              >
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white"
-                  >
-                    <Trash2 aria-hidden />
-                    Usuń
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Usunąć ten plik?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Zniknie z galerii dla wszystkich gości. Tego nie da się
-                      cofnąć.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Anuluj</AlertDialogCancel>
-                    <Button
-                      variant="destructive"
-                      disabled={deleting}
-                      onClick={confirmDelete}
-                    >
-                      {deleting ? "Usuwanie…" : "Usuń plik"}
+            <div className="flex gap-2">
+              {renderDownload?.(item)}
+              {item.mine && onDelete && (
+                <AlertDialog
+                  open={confirmTarget !== null}
+                  onOpenChange={(open) =>
+                    setConfirmTarget(open ? item.id : null)
+                  }
+                >
+                  <AlertDialogTrigger asChild>
+                    <Button variant="inverse">
+                      <Trash2 aria-hidden />
+                      Usuń
                     </Button>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Usunąć ten plik?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Zniknie z galerii dla wszystkich gości. Tego nie da się
+                        cofnąć.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Anuluj</AlertDialogCancel>
+                      <Button
+                        variant="destructive"
+                        disabled={deleting}
+                        onClick={confirmDelete}
+                      >
+                        {deleting ? "Usuwanie…" : "Usuń plik"}
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </div>
           </div>
           <FormError>
             {deleteError?.id === item.id && deleteError.message}
@@ -233,8 +240,7 @@ function ViewerMedia({ item }: { item: GalleryItem }) {
         <ImageOff aria-hidden className="size-8 text-white/60" />
         <p>Nie udało się wczytać pliku. Sprawdź internet i spróbuj ponownie.</p>
         <Button
-          variant="outline"
-          className="border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white"
+          variant="inverse"
           onClick={() => {
             setState("loading");
             setAttempt((value) => value + 1);

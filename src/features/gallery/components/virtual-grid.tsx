@@ -25,11 +25,14 @@ function columnsFor(width: number): number {
  */
 export function VirtualGrid({
   items,
-  onOpen,
+  selectedIds,
+  onActivate,
   onNearEnd,
 }: {
   items: GalleryItem[];
-  onOpen(mediaId: string): void;
+  /** undefined = poza trybem zaznaczania. */
+  selectedIds?: ReadonlySet<string>;
+  onActivate(mediaId: string): void;
   onNearEnd(): void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -99,7 +102,11 @@ export function VirtualGrid({
                 role="listitem"
                 className="min-h-0 overflow-hidden"
               >
-                <GalleryTile item={item} onOpen={onOpen} />
+                <GalleryTile
+                  item={item}
+                  selected={selectedIds?.has(item.id)}
+                  onActivate={onActivate}
+                />
               </div>
             ))}
         </div>

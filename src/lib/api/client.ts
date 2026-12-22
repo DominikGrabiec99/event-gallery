@@ -61,11 +61,16 @@ export async function apiFetch<T>(
 export function apiPostJson<T>(
   url: string,
   body: unknown,
-  options: { fallbackMessage: string; timeoutMs?: number; method?: string },
+  options: {
+    fallbackMessage: string;
+    timeoutMs?: number;
+    method?: string;
+    headers?: Record<string, string>;
+  },
 ): Promise<T> {
   return apiFetch<T>(url, {
     method: options.method ?? "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...options.headers },
     body: JSON.stringify(body),
     fallbackMessage: options.fallbackMessage,
     timeoutMs: options.timeoutMs,

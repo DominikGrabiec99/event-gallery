@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, type SQL } from "drizzle-orm";
 import { mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
 import { deleteMediaRecords, findGuestMedia } from "@/lib/db/queries/media";
@@ -16,22 +16,37 @@ import type {
   GalleryQuery,
 } from "@/lib/validation/gallery";
 
-function filterConditions(event: EventRecord, query: GalleryQuery): SQL[] {
-  const conditions: SQL[] = [
+/** Pliki należące do galerii wydarzenia. */
+export function galleryConditions(event: EventRecord): SQL[] {
+  return [
     eq(media.eventId, event.id),
     isNotNull(media.publishedAt),
     // Załączniki księgi gości są widoczne tylko przy wpisach.
     isNull(media.wishId),
   ];
-  if (query.filter === "mine" && query.guestId) {
-    // Własne pliki gość widzi także przed akceptacją organizatora.
-    conditions.push(
-      eq(media.guestId, query.guestId),
-      inArray(media.status, ["visible", "pending"]),
-    );
-  } else {
-    conditions.push(eq(media.status, "visible"));
-  }
+}
+
+/** Własne pliki gość widzi także przed akceptacją organizatora. */
+function ownMedia(guestId: string): SQL {
+  return and(
+    eq(media.guestId, guestId),
+    inArray(media.status, ["visible", "pending"]),
+  )!;
+}
+
+/** Zaakceptowane pliki oraz własne czekające na akceptację. */
+export function visibleToGuest(guestId: string | undefined): SQL {
+  const visible = eq(media.status, "visible");
+  return guestId ? or(visible, ownMedia(guestId))! : visible;
+}
+
+function filterConditions(event: EventRecord, query: GalleryQuery): SQL[] {
+  const conditions = galleryConditions(event);
+  conditions.push(
+    query.filter === "mine" && query.guestId
+      ? ownMedia(query.guestId)
+      : eq(media.status, "visible"),
+  );
   if (query.filter === "video") conditions.push(eq(media.kind, "video"));
   return conditions;
 }
@@ -53,6 +68,7 @@ export async function toGalleryItem(
     width: record.width,
     height: record.height,
     durationS: record.durationS,
+    sizeBytes: record.sizeBytes,
     authorName: event.showAuthor ? record.guestName : null,
     publishedAt: record.publishedAt ?? record.createdAt,
     mine: guestId !== undefined && record.guestId === guestId,

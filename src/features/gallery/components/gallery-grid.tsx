@@ -16,6 +16,11 @@ import { InlineLoadError, LoadError } from "@/components/ui/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { GalleryFilter, GalleryPage } from "@/lib/validation/gallery";
 import { useUploads } from "@/features/upload/upload-context";
+import { DownloadBar } from "@/features/download/components/download-bar";
+import { ViewerDownloadButton } from "@/features/download/components/viewer-download-button";
+import { cn } from "@/lib/utils/cn";
+import { useSelection } from "../selection";
+import { SelectionToolbar } from "./selection-toolbar";
 import { useGallery } from "../use-gallery";
 import { VirtualGrid } from "./virtual-grid";
 import { MediaViewer } from "./media-viewer";
@@ -55,6 +60,9 @@ export function GalleryGrid({
   initialPage,
   uploadPath,
   refreshSignal,
+  eventSlug,
+  allowDownload,
+  footer,
 }: {
   token: string;
   filter: GalleryFilter;
@@ -62,10 +70,15 @@ export function GalleryGrid({
   uploadPath: string;
   /** Zmienia się, gdy gość skończy wysyłać plik — wtedy odświeżamy od razu. */
   refreshSignal: number;
+  eventSlug: string;
+  allowDownload: boolean;
+  footer?: React.ReactNode;
 }) {
   const gallery = useGallery(token, filter, initialPage);
   const { uploadOpen } = useUploads();
   const { refresh, loadMore } = gallery;
+  const selection = useSelection();
+  const selected = gallery.items.filter((item) => selection.ids.has(item.id));
   const openedFromGrid = useRef(false);
   const viewerId = useSearchParams().get(VIEWER_PARAM);
   const viewerIndex = viewerId
@@ -86,14 +99,16 @@ export function GalleryGrid({
     openedFromGrid.current = true;
     setViewerParam(mediaId, "push");
   }, []);
+  const activate = selection.active ? selection.toggle : openViewer;
   const closeViewer = () => {
     if (openedFromGrid.current) window.history.back();
     else setViewerParam(null, "replace");
     openedFromGrid.current = false;
   };
 
+  let content: React.ReactNode;
   if (gallery.status === "loading") {
-    return (
+    content = (
       <div
         aria-busy="true"
         aria-label="Ładowanie galerii"
@@ -104,10 +119,8 @@ export function GalleryGrid({
         ))}
       </div>
     );
-  }
-
-  if (gallery.status === "error") {
-    return (
+  } else if (gallery.status === "error") {
+    content = (
       <LoadError
         title="Nie udało się wczytać galerii"
         message={gallery.error}
@@ -115,10 +128,8 @@ export function GalleryGrid({
         onRetry={() => void gallery.retry()}
       />
     );
-  }
-
-  if (gallery.items.length === 0) {
-    return (
+  } else if (gallery.items.length === 0) {
+    content = (
       <Empty className="flex-none border border-dashed">
         <EmptyHeader>
           <EmptyTitle>{EMPTY_TEXT[filter].title}</EmptyTitle>
@@ -137,45 +148,98 @@ export function GalleryGrid({
         )}
       </Empty>
     );
+  } else {
+    content = (
+      <>
+        <VirtualGrid
+          items={gallery.items}
+          selectedIds={selection.active ? selection.ids : undefined}
+          onActivate={activate}
+          onNearEnd={loadMore}
+        />
+        {gallery.loadingMore && (
+          <p className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+            <LoaderCircle aria-hidden className="size-4 animate-spin" />
+            Wczytywanie kolejnych…
+          </p>
+        )}
+        {gallery.error && !gallery.loadingMore && (
+          <InlineLoadError
+            message={gallery.error}
+            onRetry={() => void gallery.retry()}
+          />
+        )}
+
+        {viewerIndex >= 0 && (
+          <MediaViewer
+            items={gallery.items}
+            index={viewerIndex}
+            hasMore={gallery.nextCursor !== null}
+            onNavigate={(index) =>
+              setViewerParam(gallery.items[index].id, "replace")
+            }
+            onClose={closeViewer}
+            renderDownload={
+              allowDownload
+                ? (item) => (
+                    <ViewerDownloadButton
+                      token={token}
+                      eventSlug={eventSlug}
+                      mediaId={item.id}
+                    />
+                  )
+                : undefined
+            }
+            onDelete={async (mediaId) => {
+              const next =
+                gallery.items[viewerIndex + 1] ??
+                gallery.items[viewerIndex - 1];
+              await gallery.removeItem(mediaId);
+              if (next) setViewerParam(next.id, "replace");
+              else closeViewer();
+            }}
+          />
+        )}
+      </>
+    );
   }
 
   return (
     <>
-      <VirtualGrid
-        items={gallery.items}
-        onOpen={openViewer}
-        onNearEnd={loadMore}
-      />
-      {gallery.loadingMore && (
-        <p className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
-          <LoaderCircle aria-hidden className="size-4 animate-spin" />
-          Wczytywanie kolejnych…
-        </p>
-      )}
-      {gallery.error && !gallery.loadingMore && (
-        <InlineLoadError
-          message={gallery.error}
-          onRetry={() => void gallery.retry()}
-        />
-      )}
-
-      {viewerIndex >= 0 && (
-        <MediaViewer
-          items={gallery.items}
-          index={viewerIndex}
+      {allowDownload && (gallery.items.length > 0 || selection.active) && (
+        <SelectionToolbar
+          active={selection.active}
+          allSelected={selected.length === gallery.items.length}
+          loadedCount={gallery.items.length}
           hasMore={gallery.nextCursor !== null}
-          onNavigate={(index) =>
-            setViewerParam(gallery.items[index].id, "replace")
+          onEnter={selection.enter}
+          onExit={selection.exit}
+          onSelectAll={() =>
+            selection.selectAll(gallery.items.map((item) => item.id))
           }
-          onClose={closeViewer}
-          onDelete={async (mediaId) => {
-            const next =
-              gallery.items[viewerIndex + 1] ?? gallery.items[viewerIndex - 1];
-            await gallery.removeItem(mediaId);
-            if (next) setViewerParam(next.id, "replace");
-            else closeViewer();
-          }}
+          onClear={selection.clear}
         />
+      )}
+      {content}
+      {(selection.active || footer) && (
+        <div
+          className={cn(
+            "sticky bottom-0 z-10 -mx-3 mt-auto border-t bg-background px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:mx-auto sm:w-full sm:max-w-sm sm:border-0",
+            // Pasek pobierania zostaje pod ręką także na komputerze.
+            !selection.active && "sm:static",
+          )}
+        >
+          {selection.active ? (
+            <DownloadBar
+              token={token}
+              eventSlug={eventSlug}
+              selected={selected}
+              onDone={selection.exit}
+            />
+          ) : (
+            footer
+          )}
+        </div>
       )}
     </>
   );

@@ -12,6 +12,11 @@ export const createEventSchema = z.object({
     .date("Podaj poprawną datę.")
     .optional()
     .or(z.literal("").transform(() => undefined)),
+  /** Checkbox: przeglądarka wysyła „on” tylko gdy zaznaczony. */
+  allowDownload: z
+    .literal("on")
+    .optional()
+    .transform((value) => value === "on"),
   intent: z.enum(["draft", "active"]),
 });
 

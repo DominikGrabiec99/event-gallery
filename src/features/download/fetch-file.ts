@@ -1,0 +1,92 @@
+import {
+  isRetryableStatus,
+  retryWithBackoff,
+  type sleep,
+} from "@/lib/async/retry";
+import { createStallGuard } from "@/lib/async/stall";
+
+const RETRY_DELAYS_MS = [1_000, 3_000] as const;
+
+/** Błąd pobrania pliku; `status` 0 = brak sieci albo przekroczony czas. */
+export class FileFetchError extends Error {
+  constructor(readonly status: number) {
+    super(`Nie udało się pobrać pliku (${status}).`);
+    this.name = "FileFetchError";
+  }
+}
+
+/** Błędy odczytu treści też ponawiamy; 403/404 nie. */
+function isRetryable(error: unknown): boolean {
+  return !(error instanceof FileFetchError) || isRetryableStatus(error.status);
+}
+
+/** Jedna próba: odpowiedź, której treść pilnuje strażnik braku postępu. */
+async function openResponse(
+  url: string,
+  signal: AbortSignal,
+  onBytes?: (bytes: number) => void,
+): Promise<Response> {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  const stall = createStallGuard(() => controller.abort());
+  const done = () => {
+    stall.clear();
+    signal.removeEventListener("abort", abort);
+  };
+
+  let response: Response;
+  try {
+    signal.throwIfAborted();
+    response = await fetch(url, { signal: controller.signal });
+  } catch {
+    done();
+    signal.throwIfAborted();
+    throw new FileFetchError(0);
+  }
+  if (!response.ok || !response.body) {
+    done();
+    throw new FileFetchError(response.status);
+  }
+  const monitor = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, stream) {
+      stall.reset();
+      onBytes?.(chunk.byteLength);
+      stream.enqueue(chunk);
+    },
+  });
+  // `finally` sprząta także po błędzie i anulowaniu strumienia; sam błąd
+  // trafia do czytającego przez `monitor.readable`.
+  void response.body
+    .pipeTo(monitor.writable)
+    .catch(() => {})
+    .finally(done);
+  return new Response(monitor.readable, {
+    headers: response.headers,
+  });
+}
+
+/**
+ * Pobiera plik z ponowieniami. `read` decyduje, co obejmuje ponowienie:
+ * cały plik (`response.blob()`) albo tylko otwarcie strumienia.
+ */
+export function fetchFile<T>(
+  url: string,
+  options: {
+    signal: AbortSignal;
+    read(response: Response): Promise<T>;
+    onBytes?: (bytes: number) => void;
+    wait?: typeof sleep;
+  },
+): Promise<T> {
+  const { signal, read, onBytes, wait } = options;
+  return retryWithBackoff(
+    async () => read(await openResponse(url, signal, onBytes)),
+    {
+      delaysMs: RETRY_DELAYS_MS,
+      shouldRetry: isRetryable,
+      signal,
+      wait,
+    },
+  );
+}

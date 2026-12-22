@@ -20,10 +20,17 @@ export function GalleryScreen({
   token,
   initialPage,
   uploadPath,
+  eventSlug,
+  allowDownload,
+  footer,
 }: {
   token: string;
   initialPage: GalleryPage;
   uploadPath: string;
+  eventSlug: string;
+  allowDownload: boolean;
+  /** Dół ekranu (dodawanie plików); w trybie zaznaczania zastępuje go pasek pobierania. */
+  footer?: React.ReactNode;
 }) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   // Strona z serwera tylko przy pierwszym wejściu; po zmianie zakładki byłaby już nieaktualna.
@@ -33,7 +40,7 @@ export function GalleryScreen({
   const uploadedCount = items.filter((item) => item.status === "done").length;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4">
       <Tabs
         value={filter}
         onValueChange={(value) => {
@@ -57,6 +64,9 @@ export function GalleryScreen({
           initialPage={filter === "all" ? serverPage : null}
           uploadPath={uploadPath}
           refreshSignal={uploadedCount}
+          eventSlug={eventSlug}
+          allowDownload={allowDownload}
+          footer={footer}
         />
       </Suspense>
     </div>

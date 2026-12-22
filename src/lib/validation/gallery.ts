@@ -24,6 +24,7 @@ export type GalleryItem = {
   width: number | null;
   height: number | null;
   durationS: number | null;
+  sizeBytes: number;
   /** null, gdy organizator wyłączył pokazywanie autorów albo gość nie podał imienia. */
   authorName: string | null;
   /** Kiedy plik trafił do galerii (sortowanie i odświeżanie). */
