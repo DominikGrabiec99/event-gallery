@@ -1,6 +1,8 @@
 "use client";
 
-import { ImageUp } from "lucide-react";
+import { ImageUp, LayoutGrid } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -8,13 +10,15 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { useUploads } from "../upload-context";
+import { summarizeUploads, useUploads } from "../upload-context";
 import { FilePickerButton } from "./file-picker-button";
 import { UploadList } from "./upload-list";
 import { UploadSummaryCard } from "./upload-summary";
 
-export function UploadScreen() {
+export function UploadScreen({ galleryPath }: { galleryPath: string }) {
   const { items, uploadOpen } = useUploads();
+  const summary = summarizeUploads(items);
+  const allSent = summary.total > 0 && summary.done === summary.total;
 
   if (!uploadOpen) {
     return (
@@ -44,7 +48,15 @@ export function UploadScreen() {
           <UploadList />
         </>
       )}
-      <div className="sticky bottom-0 mt-auto bg-background pt-3 pb-1">
+      <div className="sticky bottom-0 mt-auto flex flex-col gap-3 bg-background pt-3 pb-1">
+        {allSent && (
+          <Button asChild size="lg">
+            <Link href={galleryPath}>
+              <LayoutGrid aria-hidden />
+              Zobacz galerię
+            </Link>
+          </Button>
+        )}
         <FilePickerButton variant={items.length ? "outline" : "default"}>
           {items.length ? "Dodaj więcej" : "Wybierz zdjęcia i filmy"}
         </FilePickerButton>

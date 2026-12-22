@@ -12,7 +12,7 @@ export default async function GuestUploadPage({
         <BackLink href={`/e/${eventRef}`}>Wróć</BackLink>
       </div>
       <h1 className="-mt-3 font-display text-4xl">Wysyłanie</h1>
-      <UploadScreen />
+      <UploadScreen galleryPath={`/e/${eventRef}/gallery`} />
     </GuestPage>
   );
 }

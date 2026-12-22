@@ -1,9 +1,9 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { isUploadOpen } from "@/features/events/guest";
-import { getEventByToken } from "@/features/events/queries";
-import { parseEventRef } from "@/features/events/ref";
-import { apiError } from "@/lib/api/errors";
+import { getApiEvent } from "@/features/events/api";
+import { apiError, mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
+import { findGuestMedia } from "@/lib/db/queries/media";
 import { media, type EventRecord, type MediaRecord } from "@/lib/db/schema";
 import { originalKey, THUMB_MIME, thumbKey } from "@/lib/storage/keys";
 import type { StorageAdapter } from "@/lib/storage/types";
@@ -26,11 +26,8 @@ export async function getUploadEvent(
   db: Db,
   token: string,
 ): Promise<EventRecord | Response> {
-  const validToken = parseEventRef(token) === token ? token : null;
-  const event = validToken ? await getEventByToken(db, validToken) : null;
-  if (!event) {
-    return apiError(404, "EVENT_NOT_FOUND", "Ten link jest nieaktualny.");
-  }
+  const event = await getApiEvent(db, token);
+  if (event instanceof Response) return event;
   if (!isUploadOpen(event)) {
     return apiError(403, "UPLOAD_CLOSED", "Dodawanie plików jest zamknięte.");
   }
@@ -149,19 +146,12 @@ export async function completeUpload(
   mediaId: string,
   guestId: string,
 ): Promise<{ status: MediaRecord["status"] } | Response> {
-  const [record] = await db
-    .select()
-    .from(media)
-    .where(
-      and(
-        eq(media.id, mediaId),
-        eq(media.eventId, event.id),
-        eq(media.guestId, guestId),
-      ),
-    );
-  if (!record) {
-    return apiError(404, "MEDIA_NOT_FOUND", "Nie znaleziono wysyłanego pliku.");
-  }
+  const record = await findGuestMedia(db, {
+    eventId: event.id,
+    mediaId,
+    guestId,
+  });
+  if (!record) return mediaNotFound();
   // Potwierdzenie jest idempotentne: ponowione po zgubionej odpowiedzi nie tworzy duplikatu.
   if (record.status !== "uploading") return { status: record.status };
 
@@ -179,7 +169,7 @@ export async function completeUpload(
   const status = event.requireApproval ? "pending" : "visible";
   await db
     .update(media)
-    .set({ status, thumbKey: hasThumb ? thumb : null })
+    .set({ status, thumbKey: hasThumb ? thumb : null, publishedAt: Date.now() })
     .where(eq(media.id, mediaId));
   return { status };
 }

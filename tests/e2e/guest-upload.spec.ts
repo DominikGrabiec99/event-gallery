@@ -1,8 +1,6 @@
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
-
-const fixture = (name: string) => path.join(__dirname, "..", "fixtures", name);
+import { fixture, uploadRow as row } from "../helpers/guest";
 
 async function openNewEvent(
   page: Page,
@@ -18,10 +16,6 @@ async function openNewEvent(
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   return guestLink;
 }
-
-const list = (page: Page) => page.getByRole("list", { name: "Wysyłane pliki" });
-const row = (page: Page, fileName: string) =>
-  list(page).getByRole("listitem").filter({ hasText: fileName });
 
 test("gość wybiera pliki na starcie i widzi, jak się wysyłają", async ({
   page,
