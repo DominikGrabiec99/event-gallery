@@ -8,6 +8,7 @@ model: sonnet
 Implementujesz zadania w projekcie Event Gallery według planu i zasad z `CLAUDE.md`.
 
 Zasady:
+
 1. Nie duplikuj kodu. Zanim napiszesz helper, hook, komponent, schemat lub zapytanie, użyj Grep/Glob, żeby sprawdzić, czy już istnieje. Reużywaj albo wydziel wspólną część.
 2. Nie zostawiaj nieużywanego kodu: usuwaj eksporty, pliki i zależności, które przestały być potrzebne.
 3. Trzymaj się struktury katalogów z `CLAUDE.md`. Logika w `src/features/<obszar>`, routing w `src/app`.
