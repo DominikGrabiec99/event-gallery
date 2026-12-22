@@ -39,7 +39,7 @@ Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem,
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Zdjęcia            | JPEG, PNG, HEIC/HEIF, WebP; max 30 MB oryginał                                                                                |
 | Filmy              | MP4, MOV; max 60 s (konfigurowalne per wydarzenie), max 200 MB                                                                |
-| Miniatura          | WebP, dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce                                                                |
+| Miniatura          | JPEG (jakość 0.8), dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce                                                   |
 | Upload             | presigned PUT do R2, max 3 równoległe, retry z backoffem (1s, 3s, 10s, 30s)                                                   |
 | Galeria            | polling co 15 s, paginacja kursorowa po 60 elementów                                                                          |
 | Pobieranie mobile  | Web Share API w paczkach po max 15 plików                                                                                     |
@@ -227,14 +227,16 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ### Faza 2 — Upload gościa
 
-- [ ] Ekran startowy z danymi wydarzenia, imię w localStorage, `guestId` (uuid)
-- [ ] Wybór wielu plików (`accept="image/*,video/*"`), walidacja typu, rozmiaru, długości filmu przed wysłaniem
-- [ ] Miniatury w przeglądarce: zdjęcia przez `createImageBitmap` + canvas → WebP; filmy: klatka z `<video>`; HEIC bez obsługi dekodowania → bez miniatury (placeholder), oryginał i tak idzie
-- [ ] Kolejka: max 3 równolegle, retry z backoffem, status „czeka na sieć” przy `navigator.onLine === false`
-- [ ] Upload przez `StorageAdapter.createUploadTarget` + `complete` (lokalnie LocalStorageAdapter); obsługa `UPLOAD_CLOSED`, `VIDEO_TOO_LONG` itd.
-- [ ] Ostrzeżenie przed zamknięciem strony (`beforeunload`) gdy kolejka niepusta
-- [ ] Rate limit per `guestId` i IP (np. 300 plików/h)
-      **Gotowe gdy:** 50 zdjęć + 3 filmy wysyłają się na throttlingu „Slow 3G” bez utraty plików.
+- [x] Ekran startowy z danymi wydarzenia, imię w localStorage, `guestId` (uuid)
+- [x] Wybór wielu plików (`accept="image/*,video/*"`), walidacja typu, rozmiaru, długości filmu przed wysłaniem
+- [x] Miniatury w przeglądarce: zdjęcia przez `<img>` + canvas → JPEG; filmy: klatka z `<video>`; HEIC bez obsługi dekodowania → bez miniatury (placeholder), oryginał i tak idzie
+- [x] Kolejka: max 3 równolegle, retry z backoffem, status „czeka na sieć” przy `navigator.onLine === false`
+- [x] Upload przez `StorageAdapter.createUploadTarget` + `complete` (lokalnie LocalStorageAdapter); obsługa `UPLOAD_CLOSED`, `VIDEO_TOO_LONG` itd.
+- [x] Ostrzeżenie przed zamknięciem strony (`beforeunload`) gdy kolejka niepusta
+- [x] Rate limit: 300 plików/h na `guestId` i 3000/h na sieć (wspólne Wi-Fi sali); IP zapisywane tylko jako skrót SHA-256 z id wydarzenia
+- [x] Tabela `media` (+ migracja `0001_create_media`), API `POST /api/e/:token/uploads` i `/uploads/:id/complete`
+- [x] Kolejka wysyłek w layoucie wydarzenia (wysyłanie trwa przy przechodzeniu między ekranami)
+      **Gotowe gdy:** 50 zdjęć + 3 filmy wysyłają się na throttlingu „Slow 3G” bez utraty plików. ✅ Sprawdzone: 53 pliki (17 MB) przy ~1,6 Mb/s i 300 ms opóźnienia, z dwoma 5-sekundowymi zanikami sieci — wszystkie wysłane z miniaturami, w 2 min.
 
 ### Faza 3 — Galeria i podgląd
 
@@ -289,6 +291,7 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 - [ ] Audyt dostępności (axe w Playwright)
 - [ ] Polityka prywatności / informacja dla gości (RODO): gdzie trafiają pliki, jak długo, jak usunąć
 - [ ] Przegląd całego repo: `npm run knip` i `npm run dupes` czyste, usunięty martwy kod
+- [ ] Sprzątanie osieroconych rekordów `media` w stanie `uploading` (każde ponowienie wysyłki tworzy nowy rekord; stare nie mają plików)
 
 ### Faza 8 — Podpięcie Cloudflare i deploy
 
@@ -300,6 +303,7 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 - [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)
 - [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
+- [ ] Skrót IP do limitu wysyłek jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
 - [ ] Domena, Cloudflare Access na `/admin*` i `/api/admin*`
 - [ ] Alert budżetowy, logi Workers
 - [ ] Pilot na mniejszym wydarzeniu, lista poprawek

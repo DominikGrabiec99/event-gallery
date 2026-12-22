@@ -1,0 +1,37 @@
+import type { NextRequest } from "next/server";
+import {
+  clientIp,
+  createUpload,
+  getUploadEvent,
+  hashUploader,
+} from "@/features/upload/server";
+import { parseJsonBody } from "@/lib/api/request";
+import { getDb } from "@/lib/db/client";
+import { getStorage } from "@/lib/storage";
+import { createUploadSchema } from "@/lib/validation/media";
+
+/** Rejestruje plik i zwraca adresy do wysyłki oryginału (i miniatury) prosto do storage. */
+export async function POST(
+  request: NextRequest,
+  ctx: RouteContext<"/api/e/[token]/uploads">,
+) {
+  const { token } = await ctx.params;
+  const db = getDb();
+  const event = await getUploadEvent(db, token);
+  if (event instanceof Response) return event;
+
+  const input = await parseJsonBody(request, createUploadSchema);
+  if (input instanceof Response) return input;
+
+  const uploaderHash = await hashUploader(clientIp(request), event.id);
+  const result = await createUpload(
+    db,
+    getStorage(),
+    event,
+    input,
+    uploaderHash,
+  );
+  return result instanceof Response
+    ? result
+    : Response.json(result, { status: 201 });
+}
