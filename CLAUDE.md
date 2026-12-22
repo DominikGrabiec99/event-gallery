@@ -7,9 +7,12 @@ Aplikacja jest wielokrotnego użytku: admin tworzy wiele wydarzeń, każde ma w�
 
 Szczegółowy plan, model danych i fazy: `docs/PLAN.md`. Czytaj go przed każdą nową funkcjonalnością.
 
+Wersja Next.js (16.5) jest nowsza niż dane treningowe modeli — zasady z `AGENTS.md` obowiązują: przed pisaniem kodu sprawdzaj dokumentację w `node_modules/next/dist/docs/`.
+
 ## Stack
 
-- Next.js (App Router) + TypeScript (strict) + React
+- Next.js 16 (App Router) + TypeScript (strict) + React 19
+- Cache Components wyłączone (zawieszają renderowanie na runtime Workers) — nie włączaj `cacheComponents` / `"use cache"`
 - Hosting: Cloudflare Workers przez `@opennextjs/cloudflare`
 - Pliki: Cloudflare R2 (upload bezpośrednio z przeglądarki przez presigned URL)
 - Baza: Cloudflare D1 (SQLite) + Drizzle ORM, migracje w `drizzle/`
@@ -23,13 +26,15 @@ Szczegółowy plan, model danych i fazy: `docs/PLAN.md`. Czytaj go przed każdą
 
 ```bash
 npm run dev            # next dev (bindings przez initOpenNextCloudflareForDev)
-npm run preview        # build + lokalny podgląd na runtime Workers
+npm run preview        # opennextjs-cloudflare build + podgląd na lokalnym runtime Workers
 npm run lint           # eslint
 npm run typecheck      # tsc --noEmit
 npm run test           # vitest
 npm run test:e2e       # playwright
 npm run db:generate    # drizzle-kit generate
 npm run db:migrate:local
+npm run cf-typegen     # po zmianie wrangler.jsonc: regeneruje cloudflare-env.d.ts
+npm run format         # prettier
 npm run knip           # nieużywany kod i zależności
 npm run dupes          # duplikaty kodu (jscpd)
 npm run check          # lint + typecheck + test + knip + dupes
@@ -43,7 +48,7 @@ Zadanie jest skończone dopiero, gdy `npm run check` przechodzi bez błędów.
 - Dostęp do plików wyłącznie przez `StorageAdapter` z `src/lib/storage`:
   - `LocalStorageAdapter` (dev/test): upload i download przez lokalne endpointy `/api/dev-storage/*` zapisujące do lokalnego bindingu R2,
   - `R2PresignedStorageAdapter` (prod): presigned PUT/GET do R2.
-  Wybór adaptera po zmiennej `STORAGE_DRIVER` (`local` | `r2`). Żaden inny kod nie importuje R2 ani presignu bezpośrednio.
+    Wybór adaptera po zmiennej `STORAGE_DRIVER` (`local` | `r2`). Żaden inny kod nie importuje R2 ani presignu bezpośrednio.
 - Endpointy `/api/dev-storage/*` istnieją tylko gdy `STORAGE_DRIVER=local`.
 - Admin lokalnie bez Cloudflare Access (`ADMIN_DEV_BYPASS=1`).
 - Podpięcie prawdziwego Cloudflare to ostatnia faza planu (Faza 8).
@@ -80,13 +85,18 @@ src/
     admin/                   # moderacja, ustawienia, statystyki
   lib/
     db/                      # schema.ts, client.ts, queries/
-    r2/                      # presign PUT/GET, klucze obiektów
+    storage/                 # StorageAdapter, LocalStorageAdapter, (Faza 8: R2), klucze obiektów
+    cloudflare/              # getEnv() — jedyny dostęp do bindingów
+    api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod
     guest/                   # guestId + guestName w localStorage
   components/ui/             # Button, Input, Tabs, Toggle, ProgressBar, Sheet
   styles/tokens.css
 drizzle/                     # migracje
-tests/e2e/
+tests/
+  unit/                      # Vitest (*.test.ts)
+  e2e/                       # Playwright (*.spec.ts)
+  helpers/                   # wspólne fabryki i atrapy (np. MemoryBucket)
 ```
 
 ## Zasady kodu
@@ -120,7 +130,8 @@ Każdy widok i każda akcja asynchroniczna musi mieć stany: loading, empty, err
 
 - Tło `#FFFFFF`, powierzchnia `#F2F0EC`, ramki `#D6D3CC`, tekst `#161616`, tekst drugorzędny `#5F5D58`, błąd `#A3361F`
 - Akcent: `--color-accent` = `#2F4A3A` (TODO: kolor do potwierdzenia, zmieniany tylko w `tokens.css`)
-- Fonty: Inter (UI), Instrument Serif (tylko nazwy wydarzeń i tytuły)
+- Fonty: Inter (UI, klasa `font-sans`), Instrument Serif (tylko nazwy wydarzeń i tytuły, klasa `font-display`), self-hosted przez `@fontsource` (bez pobierania z Google przy buildzie)
+- Tokeny Tailwind: `bg-surface`, `text-text-muted`, `border-border`, `bg-accent`, `text-on-accent`, `rounded-md`, `h-cta` itd. — nie używaj surowych kolorów hex w komponentach
 - Promienie: 10 / 14 / 16 px; przyciski 56 px wysokości na mobile
 
 ## Workflow agentów

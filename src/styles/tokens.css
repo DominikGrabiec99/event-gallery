@@ -1,0 +1,27 @@
+/*
+ * Design tokens — jedyne miejsce z kolorami, fontami i promieniami.
+ * Kolor akcentu do potwierdzenia (docs/PLAN.md, sekcja 8).
+ */
+@theme {
+  --color-bg: #ffffff;
+  --color-surface: #f2f0ec;
+  --color-surface-muted: #f7f6f3;
+  --color-border: #d6d3cc;
+  --color-divider: #eeece7;
+  --color-text: #161616;
+  --color-text-muted: #5f5d58;
+  --color-error: #a3361f;
+  --color-accent: #2f4a3a;
+  --color-accent-hover: #1f3328;
+  --color-on-accent: #ffffff;
+
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-display: "Instrument Serif", Georgia, serif;
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 16px;
+
+  --spacing-touch: 44px;
+  --spacing-cta: 56px;
+}

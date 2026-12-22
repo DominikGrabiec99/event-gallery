@@ -1,0 +1,10 @@
+{
+  "path": ["src", "tests"],
+  "format": ["typescript", "tsx", "css"],
+  "minTokens": 50,
+  "threshold": 0,
+  "reporters": ["console"],
+  "ignore": ["**/drizzle/**", "**/*.d.ts"],
+  "exitCode": 1,
+  "gitignore": true
+}
