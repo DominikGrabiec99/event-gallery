@@ -11,6 +11,8 @@ export function uniqueEventName(testInfo: TestInfo, base: string): string {
  * hydratacją Reacta (wolny WebKit w CI) zostałoby nadpisane, więc ponawiamy.
  */
 export async function fillEventName(page: Page, name: string): Promise<void> {
+  // Czekamy na wczytanie skryptów strony (hydratacja); WebKit w CI bywa wolny.
+  await page.waitForLoadState("networkidle");
   const input = page.getByLabel("Nazwa wyświetlana gościom");
   await expect(async () => {
     await input.fill(name);
@@ -20,7 +22,7 @@ export async function fillEventName(page: Page, name: string): Promise<void> {
         timeout: 1000,
       },
     );
-  }).toPass({ timeout: 15_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** Tworzy wydarzenie przez formularz admina i zwraca link gościa ze strony udostępniania. */
