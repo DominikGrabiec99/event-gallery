@@ -4,8 +4,7 @@ import { mediaNotFound } from "@/lib/api/errors";
 import { parseJsonBody } from "@/lib/api/request";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
-import { completeUploadSchema } from "@/lib/validation/media";
-import { idSchema } from "@/lib/validation/common";
+import { guestActionSchema, idSchema } from "@/lib/validation/common";
 
 export async function POST(
   request: NextRequest,
@@ -19,7 +18,7 @@ export async function POST(
   const event = await getUploadEvent(db, token);
   if (event instanceof Response) return event;
 
-  const input = await parseJsonBody(request, completeUploadSchema);
+  const input = await parseJsonBody(request, guestActionSchema);
   if (input instanceof Response) return input;
 
   const result = await completeUpload(

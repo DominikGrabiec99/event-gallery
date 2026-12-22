@@ -128,18 +128,18 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 
 ### `wishes` (księga gości)
 
-| kolumna                | typ                  | uwagi                                  |
-| ---------------------- | -------------------- | -------------------------------------- |
-| id                     | text PK              | uuid                                   |
-| event_id               | text FK              | index (event_id, created_at)           |
-| guest_id               | text                 | autor (uuid z localStorage)            |
-| guest_name             | text                 | wymagane przy wpisie                   |
-| body                   | text                 | 1–1000 znaków, czysty tekst (bez HTML) |
-| media_id               | text null FK → media | opcjonalny załącznik                   |
-| status                 | text                 | pending / visible / hidden             |
-| created_at, updated_at | integer              |                                        |
+| kolumna                | typ          | uwagi                                  |
+| ---------------------- | ------------ | -------------------------------------- |
+| id                     | text PK      | uuid                                   |
+| event_id               | text FK      | index (event_id, published_at)         |
+| guest_id               | text         | autor (uuid z localStorage)            |
+| guest_name             | text         | wymagane przy wpisie                   |
+| body                   | text         | 1–1000 znaków, czysty tekst (bez HTML) |
+| status                 | text         | draft / pending / visible / hidden     |
+| created_at, updated_at | integer      |                                        |
+| published_at           | integer null | moment publikacji (kursor listy)       |
 
-`media` dostaje kolumnę `wish_id text null`. Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze. W `events` dochodzi `guestbook_enabled integer` (domyślnie 1).
+Załącznik jest wskazywany od strony `media`: kolumna `media.wish_id text null` (bez osobnego `wishes.media_id`). Wpis z załącznikiem powstaje jako `draft`, a publikuje się, gdy upload załącznika się zakończy (albo gość wybierze „Opublikuj bez załącznika”). Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze. W `events` dochodzi `guestbook_enabled integer` (domyślnie 1).
 
 Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran „Link nieaktualny”.
 
@@ -149,16 +149,17 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 
 ### Gość (`/api/e/:token/...`)
 
-| Metoda         | Ścieżka                   | Opis                                                                                                |
-| -------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| GET            | `/`                       | dane wydarzenia do ekranu startowego (name, date, limity, uploadOpen)                               |
-| POST           | `/uploads`                | `{ kind, mime, sizeBytes, durationS?, guestId, guestName? }` → `{ mediaId, originalUrl, thumbUrl }` |
-| POST           | `/uploads/:id/complete`   | weryfikuje obiekt w R2 (HEAD), ustawia status                                                       |
-| GET            | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów                                                     |
-| DELETE         | `/media/:id`              | tylko gdy `guestId` się zgadza                                                                      |
-| GET            | `/wishes?cursor`          | lista wpisów z presigned URL-ami załączników                                                        |
-| POST           | `/wishes`                 | `{ guestId, guestName, body, mediaId? }`; załącznik najpierw przez `/uploads` z `wishDraft: true`   |
-| PATCH / DELETE | `/wishes/:id`             | tylko autor (`guestId`), do 15 min od utworzenia                                                    |
+| Metoda         | Ścieżka                   | Opis                                                                                                  |
+| -------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| GET            | `/`                       | dane wydarzenia do ekranu startowego (name, date, limity, uploadOpen)                                 |
+| POST           | `/uploads`                | `{ kind, mime, sizeBytes, durationS?, guestId, guestName? }` → `{ mediaId, originalUrl, thumbUrl }`   |
+| POST           | `/uploads/:id/complete`   | weryfikuje obiekt w R2 (HEAD), ustawia status                                                         |
+| GET            | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów                                                       |
+| DELETE         | `/media/:id`              | tylko gdy `guestId` się zgadza                                                                        |
+| GET            | `/wishes?cursor`          | lista wpisów z presigned URL-ami załączników                                                          |
+| POST           | `/wishes`                 | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
+| POST           | `/wishes/:id/publish`     | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
+| PATCH / DELETE | `/wishes/:id`             | tylko autor (`guestId`), do 15 min od utworzenia                                                      |
 
 ### Admin
 
@@ -252,15 +253,15 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ### Faza 3b — Księga gości
 
-- [ ] Migracja: tabela `wishes`, `media.wish_id`, `events.guestbook_enabled`
-- [ ] Ekran startowy: akcja „Wpisz życzenia” (gdy księga włączona)
-- [ ] Formularz: imię (z localStorage), treść z licznikiem znaków, opcjonalny załącznik (zdjęcie lub film) przez istniejący moduł uploadu
-- [ ] Zapis wpisu dopiero po udanym uploadzie załącznika; wpis bez załącznika od razu
-- [ ] Lista wpisów: karty z imieniem, godziną, tekstem i miniaturą/odtwarzaczem, paginacja + polling
-- [ ] Edycja/usunięcie własnego wpisu do 15 min
-- [ ] Galeria wyklucza załączniki wpisów
-- [ ] Admin: moderacja wpisów, włącznik księgi, akceptacja przed publikacją (wspólne ustawienie z galerią)
-      **Gotowe gdy:** gość dodaje wpis z filmem na słabej sieci, a admin może go ukryć.
+- [x] Migracja: tabela `wishes`, `media.wish_id` (`events.guestbook_enabled` był od Fazy 1)
+- [x] Ekran startowy: przyciski „Galeria” i „Księga gości” (gdy księga włączona)
+- [x] Formularz: imię (z localStorage), treść z licznikiem znaków, opcjonalny załącznik (zdjęcie lub film) przez istniejący moduł uploadu
+- [x] Wpis z załącznikiem publikuje się po udanym uploadzie; wpis bez załącznika od razu; przy błędzie uploadu: ponów / opublikuj bez załącznika / usuń
+- [x] Lista wpisów: karty z imieniem, godziną, tekstem i miniaturą/odtwarzaczem, paginacja + polling (wspólny `usePolledFeed` z galerią)
+- [x] Edycja/usunięcie własnego wpisu do 15 min
+- [x] Galeria wyklucza załączniki wpisów
+- [ ] Admin: moderacja wpisów, włącznik księgi, akceptacja przed publikacją → przeniesione do Fazy 5 (razem z moderacją galerii)
+      **Gotowe gdy:** gość dodaje wpis z filmem na słabej sieci ✅; ukrywanie przez admina — Faza 5.
 
 ### Faza 4 — Pobieranie
 
@@ -277,6 +278,7 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 - [ ] Moderacja: ukryj / pokaż / usuń (R2 + D1)
 - [ ] Ustawienia: upload on/off, pobieranie, akceptacja, autor, hasło, limit filmu, `upload_closes_at`
 - [ ] Kolejka akceptacji gdy `require_approval`
+- [ ] Księga gości: moderacja wpisów (ukryj / pokaż / usuń z załącznikiem), włącznik księgi, akceptacja wpisów
       **Gotowe gdy:** ukryty plik znika u gości przy następnym pollingu.
 
 ### Faza 6 — Eksport całego wydarzenia

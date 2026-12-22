@@ -1,6 +1,7 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { isUploadOpen } from "@/features/events/guest";
 import { getApiEvent } from "@/features/events/api";
+import { publishDraftWish, reserveAttachment } from "@/features/wishes/server";
 import { apiError, mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
 import { findGuestMedia } from "@/lib/db/queries/media";
@@ -103,6 +104,16 @@ export async function createUpload(
     );
   }
 
+  if (input.wishId) {
+    const refused = await reserveAttachment(
+      db,
+      event,
+      input.wishId,
+      input.guestId,
+    );
+    if (refused) return refused;
+  }
+
   const mediaId = crypto.randomUUID();
   const original = originalKey(event.id, mediaId, input.mime);
   await db.insert(media).values({
@@ -118,6 +129,7 @@ export async function createUpload(
     guestId: input.guestId,
     guestName: input.guestName || null,
     uploaderHash,
+    wishId: input.wishId ?? null,
   });
 
   return {
@@ -153,7 +165,13 @@ export async function completeUpload(
   });
   if (!record) return mediaNotFound();
   // Potwierdzenie jest idempotentne: ponowione po zgubionej odpowiedzi nie tworzy duplikatu.
-  if (record.status !== "uploading") return { status: record.status };
+  if (record.status !== "uploading") {
+    // Plik mógł się zapisać, a publikacja wpisu nie — ponowienie ją dokańcza.
+    if (record.wishId && ["visible", "pending"].includes(record.status)) {
+      await publishDraftWish(db, event, record.wishId);
+    }
+    return { status: record.status };
+  }
 
   const stored = await storage.head(record.originalKey);
   if (!stored || stored.sizeBytes !== record.sizeBytes) {
@@ -171,5 +189,7 @@ export async function completeUpload(
     .update(media)
     .set({ status, thumbKey: hasThumb ? thumb : null, publishedAt: Date.now() })
     .where(eq(media.id, mediaId));
+  // Załącznik wpisu dotarł — publikujemy wpis z księgi gości.
+  if (record.wishId) await publishDraftWish(db, event, record.wishId);
   return { status };
 }

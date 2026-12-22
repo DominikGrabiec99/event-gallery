@@ -109,13 +109,11 @@ export const createUploadSchema = z.object({
     .positive()
     .max(2 * MB)
     .optional(),
+  /** Załącznik wpisu w księdze gości (wpis w stanie „draft” tego samego gościa). */
+  wishId: idSchema.optional(),
 });
 
 export type CreateUploadInput = z.infer<typeof createUploadSchema>;
-
-export const completeUploadSchema = z.object({
-  guestId: idSchema,
-});
 
 export type UploadTargetsResponse = {
   mediaId: string;

@@ -1,0 +1,327 @@
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { getApiEvent } from "@/features/events/api";
+import { isUploadOpen } from "@/features/events/guest";
+import { toGalleryItem } from "@/features/gallery/server";
+import { apiError } from "@/lib/api/errors";
+import type { Db } from "@/lib/db/client";
+import { deleteMediaRecords } from "@/lib/db/queries/media";
+import {
+  FEED_FETCH_LIMIT,
+  feedConditions,
+  feedOrder,
+  toFeedPage,
+} from "@/lib/db/queries/feed";
+import {
+  media,
+  wishes,
+  type EventRecord,
+  type MediaRecord,
+  type WishRecord,
+} from "@/lib/db/schema";
+import type { StorageAdapter } from "@/lib/storage/types";
+import {
+  WISH_EDIT_WINDOW_MS,
+  type CreateWishInput,
+  type WishesPage,
+  type WishesQuery,
+  type WishItem,
+} from "@/lib/validation/wishes";
+
+const WISHES_PER_HOUR = 30;
+const HOUR_MS = 60 * 60 * 1000;
+
+export function wishNotFound(): Response {
+  return apiError(404, "WISH_NOT_FOUND", "Nie znaleziono wpisu.");
+}
+
+/** Wydarzenie z włączoną księgą gości; `write` = dodatkowo dodawanie otwarte. */
+export async function getGuestbookEvent(
+  db: Db,
+  token: string,
+  mode: "read" | "write",
+): Promise<EventRecord | Response> {
+  const event = await getApiEvent(db, token);
+  if (event instanceof Response) return event;
+  if (!event.guestbookEnabled) {
+    return apiError(403, "GUESTBOOK_DISABLED", "Księga gości jest wyłączona.");
+  }
+  if (mode === "write" && !isUploadOpen(event)) {
+    return apiError(403, "UPLOAD_CLOSED", "Dodawanie wpisów jest zamknięte.");
+  }
+  return event;
+}
+
+/** Status wpisu po publikacji — z akceptacją organizatora albo od razu widoczny. */
+function publishedStatus(event: EventRecord): "pending" | "visible" {
+  return event.requireApproval ? "pending" : "visible";
+}
+
+function editableUntil(wish: WishRecord): number {
+  return wish.createdAt + WISH_EDIT_WINDOW_MS;
+}
+
+/** Najnowszy wysłany załącznik każdego wpisu (ponowienia mogą zostawić starsze rekordy). */
+async function attachmentsFor(
+  db: Db,
+  wishIds: string[],
+): Promise<Map<string, MediaRecord>> {
+  if (wishIds.length === 0) return new Map();
+  const records = await db
+    .select()
+    .from(media)
+    .where(
+      and(
+        inArray(media.wishId, wishIds),
+        inArray(media.status, ["visible", "pending"]),
+      ),
+    );
+  const byWish = new Map<string, MediaRecord>();
+  for (const record of records) {
+    const current = byWish.get(record.wishId!);
+    if (!current || (record.publishedAt ?? 0) > (current.publishedAt ?? 0)) {
+      byWish.set(record.wishId!, record);
+    }
+  }
+  return byWish;
+}
+
+export async function listWishes(
+  db: Db,
+  storage: StorageAdapter,
+  event: EventRecord,
+  query: WishesQuery,
+): Promise<WishesPage> {
+  const visibility: SQL = query.guestId
+    ? // Własne wpisy autor widzi także przed akceptacją organizatora.
+      or(
+        eq(wishes.status, "visible"),
+        and(eq(wishes.guestId, query.guestId), eq(wishes.status, "pending")),
+      )!
+    : eq(wishes.status, "visible");
+
+  const records = await db
+    .select()
+    .from(wishes)
+    .where(
+      and(
+        eq(wishes.eventId, event.id),
+        isNotNull(wishes.publishedAt),
+        visibility,
+        ...feedConditions(wishes, query),
+      ),
+    )
+    .orderBy(...feedOrder(wishes))
+    .limit(FEED_FETCH_LIMIT);
+
+  const attachments = await attachmentsFor(
+    db,
+    records.map((record) => record.id),
+  );
+  return toFeedPage(records, async (wish): Promise<WishItem> => {
+    const mine = query.guestId !== undefined && wish.guestId === query.guestId;
+    const attachment = attachments.get(wish.id);
+    return {
+      id: wish.id,
+      guestName: wish.guestName,
+      body: wish.body,
+      status: wish.status,
+      publishedAt: wish.publishedAt ?? wish.createdAt,
+      edited: wish.updatedAt !== null,
+      mine,
+      editableUntil: mine ? editableUntil(wish) : null,
+      attachment: attachment
+        ? await toGalleryItem(attachment, event, storage, query.guestId)
+        : null,
+    };
+  });
+}
+
+export async function createWish(
+  db: Db,
+  event: EventRecord,
+  input: CreateWishInput,
+  now = Date.now(),
+): Promise<{ wishId: string; status: WishRecord["status"] } | Response> {
+  const [{ count }] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(wishes)
+    .where(
+      and(
+        eq(wishes.guestId, input.guestId),
+        gt(wishes.createdAt, now - HOUR_MS),
+      ),
+    );
+  if (count >= WISHES_PER_HOUR) {
+    return apiError(
+      429,
+      "RATE_LIMITED",
+      "Dodano bardzo dużo wpisów. Spróbuj ponownie za chwilę.",
+    );
+  }
+
+  const wishId = crypto.randomUUID();
+  const status = input.withAttachment ? "draft" : publishedStatus(event);
+  await db.insert(wishes).values({
+    id: wishId,
+    eventId: event.id,
+    guestId: input.guestId,
+    guestName: input.guestName,
+    body: input.body,
+    status,
+    publishedAt: status === "draft" ? null : now,
+  });
+  return { wishId, status };
+}
+
+async function findOwnWish(
+  db: Db,
+  event: EventRecord,
+  wishId: string,
+  guestId: string,
+): Promise<WishRecord | null> {
+  const [wish] = await db
+    .select()
+    .from(wishes)
+    .where(
+      and(
+        eq(wishes.id, wishId),
+        eq(wishes.eventId, event.id),
+        eq(wishes.guestId, guestId),
+      ),
+    );
+  return wish ?? null;
+}
+
+/**
+ * Sprawdza przy rejestracji uploadu, czy wpis-szkic może dostać plik. Wpis ma
+ * najwyżej jeden załącznik: ponowienie zastępuje niedokończony (oznaczany jako
+ * `failed`), a dosłany już plik blokuje kolejny.
+ */
+export async function reserveAttachment(
+  db: Db,
+  event: EventRecord,
+  wishId: string,
+  guestId: string,
+): Promise<Response | null> {
+  const wish = await findOwnWish(db, event, wishId, guestId);
+  if (wish?.status !== "draft") {
+    return apiError(
+      404,
+      "WISH_NOT_FOUND",
+      "Nie znaleziono wpisu dla załącznika.",
+    );
+  }
+  const records = await db.select().from(media).where(eq(media.wishId, wishId));
+  if (records.some((r) => r.status !== "uploading" && r.status !== "failed")) {
+    return apiError(409, "ATTACHMENT_EXISTS", "Ten wpis ma już załącznik.");
+  }
+  await db
+    .update(media)
+    .set({ status: "failed" })
+    .where(and(eq(media.wishId, wishId), eq(media.status, "uploading")));
+  return null;
+}
+
+/** Publikuje wpis-szkic (po wysłaniu załącznika albo „bez załącznika”). */
+export async function publishDraftWish(
+  db: Db,
+  event: EventRecord,
+  wishId: string,
+) {
+  await db
+    .update(wishes)
+    .set({ status: publishedStatus(event), publishedAt: Date.now() })
+    .where(and(eq(wishes.id, wishId), eq(wishes.status, "draft")));
+}
+
+/** Gość publikuje swój szkic bez załącznika (np. film był za długi). */
+export async function publishWithoutAttachment(
+  db: Db,
+  storage: StorageAdapter,
+  event: EventRecord,
+  wishId: string,
+  guestId: string,
+): Promise<Response> {
+  const wish = await findOwnWish(db, event, wishId, guestId);
+  if (!wish) return wishNotFound();
+  // Już opublikowany (np. ponowienie po zgubionej odpowiedzi) — nic do zrobienia.
+  if (wish.status === "draft") {
+    const unfinished = await db
+      .select()
+      .from(media)
+      .where(
+        and(
+          eq(media.wishId, wishId),
+          inArray(media.status, ["uploading", "failed"]),
+        ),
+      );
+    const failed = await deleteMediaRecords(
+      db,
+      storage,
+      unfinished,
+      "Nie udało się opublikować wpisu. Spróbuj ponownie.",
+    );
+    if (failed) return failed;
+    await publishDraftWish(db, event, wishId);
+  }
+  return new Response(null, { status: 204 });
+}
+
+function editWindowClosed(): Response {
+  return apiError(
+    403,
+    "EDIT_WINDOW_CLOSED",
+    "Wpis można poprawić lub usunąć tylko przez 15 minut od dodania.",
+  );
+}
+
+export async function updateWish(
+  db: Db,
+  event: EventRecord,
+  wishId: string,
+  input: { guestId: string; body: string },
+  now = Date.now(),
+): Promise<Response> {
+  const wish = await findOwnWish(db, event, wishId, input.guestId);
+  if (!wish) return wishNotFound();
+  if (now > editableUntil(wish)) return editWindowClosed();
+  await db
+    .update(wishes)
+    .set({ body: input.body, updatedAt: now })
+    .where(eq(wishes.id, wishId));
+  return new Response(null, { status: 204 });
+}
+
+export async function deleteWish(
+  db: Db,
+  storage: StorageAdapter,
+  event: EventRecord,
+  wishId: string,
+  guestId: string,
+  now = Date.now(),
+): Promise<Response> {
+  const wish = await findOwnWish(db, event, wishId, guestId);
+  if (!wish) return wishNotFound();
+  // Nieopublikowany szkic autor może usunąć zawsze.
+  if (wish.status !== "draft" && now > editableUntil(wish)) {
+    return editWindowClosed();
+  }
+  const failed = await deleteMediaRecords(
+    db,
+    storage,
+    await db.select().from(media).where(eq(media.wishId, wishId)),
+    "Nie udało się usunąć wpisu. Spróbuj ponownie.",
+  );
+  if (failed) return failed;
+  await db.delete(wishes).where(eq(wishes.id, wishId));
+  return new Response(null, { status: 204 });
+}

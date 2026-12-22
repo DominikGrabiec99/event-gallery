@@ -49,6 +49,36 @@ export const events = sqliteTable("events", {
 
 export type EventRecord = typeof events.$inferSelect;
 
+export const WISH_STATUSES = ["draft", "pending", "visible", "hidden"] as const;
+
+/**
+ * Wpisy w księdze gości. Opcjonalny załącznik to rekord `media` z `wish_id`.
+ * Wpis z załącznikiem powstaje jako `draft` i jest publikowany automatycznie
+ * po potwierdzeniu wysyłki załącznika.
+ */
+export const wishes = sqliteTable(
+  "wishes",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    guestId: text("guest_id").notNull(),
+    guestName: text("guest_name").notNull(),
+    body: text("body").notNull(),
+    status: text("status", { enum: WISH_STATUSES }).notNull().default("draft"),
+    createdAt: integer("created_at").notNull().default(nowMs),
+    updatedAt: integer("updated_at"),
+    publishedAt: integer("published_at"),
+  },
+  (table) => [
+    index("wishes_event_published_idx").on(table.eventId, table.publishedAt),
+    index("wishes_guest_created_idx").on(table.guestId, table.createdAt),
+  ],
+);
+
+export type WishRecord = typeof wishes.$inferSelect;
+
 export const MEDIA_KINDS = ["photo", "video"] as const;
 export const MEDIA_STATUSES = [
   "uploading",
@@ -90,8 +120,13 @@ export const media = sqliteTable(
      * bo długi film zarejestrowany wcześniej kończy się później niż zdjęcie.
      */
     publishedAt: integer("published_at"),
+    /** Załącznik wpisu w księdze gości — taki plik nie pokazuje się w galerii. */
+    wishId: text("wish_id").references(() => wishes.id, {
+      onDelete: "cascade",
+    }),
   },
   (table) => [
+    index("media_wish_idx").on(table.wishId),
     index("media_event_created_idx").on(table.eventId, table.createdAt),
     index("media_event_published_idx").on(table.eventId, table.publishedAt),
     index("media_guest_created_idx").on(table.guestId, table.createdAt),

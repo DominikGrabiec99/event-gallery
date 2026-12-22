@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/field-error";
+import { errorMessage } from "@/lib/api/client";
 import { formatTime } from "@/lib/format/date";
 import type { GalleryItem } from "@/lib/validation/gallery";
 
@@ -34,7 +35,8 @@ type MediaViewerProps = {
   hasMore: boolean;
   onNavigate(index: number): void;
   onClose(): void;
-  onDelete(mediaId: string): Promise<void>;
+  /** Brak = bez przycisku „Usuń” (np. załącznik wpisu usuwa się razem z wpisem). */
+  onDelete?(mediaId: string): Promise<void>;
 };
 
 const navButton =
@@ -68,7 +70,7 @@ export function MediaViewer({
   };
 
   async function confirmDelete() {
-    if (!confirmTarget) return;
+    if (!confirmTarget || !onDelete) return;
     setDeleting(true);
     setDeleteError(null);
     try {
@@ -76,10 +78,7 @@ export function MediaViewer({
     } catch (error) {
       setDeleteError({
         id: confirmTarget,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Nie udało się usunąć pliku.",
+        message: errorMessage(error, "Nie udało się usunąć pliku."),
       });
     } finally {
       setConfirmTarget(null);
@@ -170,7 +169,7 @@ export function MediaViewer({
                   " · czeka na akceptację organizatora"}
               </p>
             </div>
-            {item.mine && (
+            {item.mine && onDelete && (
               <AlertDialog
                 open={confirmTarget !== null}
                 onOpenChange={(open) => setConfirmTarget(open ? item.id : null)}

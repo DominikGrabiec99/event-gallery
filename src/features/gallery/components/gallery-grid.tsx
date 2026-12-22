@@ -10,10 +10,9 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { FormError } from "@/components/ui/field-error";
+import { InlineLoadError, LoadError } from "@/components/ui/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { GalleryFilter, GalleryPage } from "@/lib/validation/gallery";
 import { useUploads } from "@/features/upload/upload-context";
@@ -109,18 +108,12 @@ export function GalleryGrid({
 
   if (gallery.status === "error") {
     return (
-      <Empty className="flex-none border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ImageOff aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>Nie udało się wczytać galerii</EmptyTitle>
-          <EmptyDescription>{gallery.error}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={() => void gallery.retry()}>Spróbuj ponownie</Button>
-        </EmptyContent>
-      </Empty>
+      <LoadError
+        title="Nie udało się wczytać galerii"
+        message={gallery.error}
+        icon={<ImageOff aria-hidden />}
+        onRetry={() => void gallery.retry()}
+      />
     );
   }
 
@@ -160,12 +153,10 @@ export function GalleryGrid({
         </p>
       )}
       {gallery.error && !gallery.loadingMore && (
-        <div className="flex flex-col items-center gap-2 py-4">
-          <FormError>{gallery.error}</FormError>
-          <Button variant="outline" onClick={() => void gallery.retry()}>
-            Spróbuj ponownie
-          </Button>
-        </div>
+        <InlineLoadError
+          message={gallery.error}
+          onRetry={() => void gallery.retry()}
+        />
       )}
 
       {viewerIndex >= 0 && (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { encodeCursor, galleryQuerySchema } from "@/lib/validation/gallery";
+import { encodeCursor } from "@/lib/validation/feed";
+import { galleryQuerySchema } from "@/lib/validation/gallery";
 
 const guestId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const mediaId = "0b8f3c1e-2a4d-4e6f-8a9b-1c2d3e4f5a6b";

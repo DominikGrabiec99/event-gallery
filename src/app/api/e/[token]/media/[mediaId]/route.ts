@@ -5,8 +5,7 @@ import { mediaNotFound } from "@/lib/api/errors";
 import { parseJsonBody } from "@/lib/api/request";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
-import { idSchema } from "@/lib/validation/common";
-import { deleteMediaSchema } from "@/lib/validation/gallery";
+import { guestActionSchema, idSchema } from "@/lib/validation/common";
 
 /** Gość usuwa własny plik (rozpoznawany po guestId z jego przeglądarki). */
 export async function DELETE(
@@ -21,7 +20,7 @@ export async function DELETE(
   const event = await getApiEvent(db, token);
   if (event instanceof Response) return event;
 
-  const input = await parseJsonBody(request, deleteMediaSchema);
+  const input = await parseJsonBody(request, guestActionSchema);
   if (input instanceof Response) return input;
 
   return deleteOwnMedia(db, getStorage(), event, mediaId, input.guestId);

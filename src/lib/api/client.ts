@@ -15,6 +15,11 @@ export class ApiClientError extends Error {
   }
 }
 
+/** Komunikat z błędu (np. ApiClientError) albo `fallback`, gdy to nie Error. */
+export function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
 /**
  * fetch do naszego API z limitem czasu i polskim komunikatem błędu
  * (z odpowiedzi `{ error }` albo `fallbackMessage`).
