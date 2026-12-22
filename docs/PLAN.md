@@ -160,7 +160,9 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 | POST           | `/wishes`                 | `{ guestId, guestName, body, mediaId? }`; załącznik najpierw przez `/uploads` z `wishDraft: true`   |
 | PATCH / DELETE | `/wishes/:id`             | tylko autor (`guestId`), do 15 min od utworzenia                                                    |
 
-### Admin (`/api/admin/...`)
+### Admin
+
+Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każda z `requireAdmin()`), a nie na REST. Poniższa tabela opisuje operacje; trasy `/api/admin/*` powstaną tylko tam, gdzie będą potrzebne (np. eksport).
 
 | Metoda         | Ścieżka                     | Opis                                        |
 | -------------- | --------------------------- | ------------------------------------------- |
@@ -213,12 +215,14 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ### Faza 1 — Wydarzenia, link i QR (admin)
 
-- [ ] Schemat `events`, generowanie tokenu i sluga (polskie znaki → łacińskie)
-- [ ] `/admin` lista, `/admin/events/new` formularz z live podglądem linku
-- [ ] QR (biblioteka `qrcode`, SVG + PNG do pobrania), kopiowanie linku
-- [ ] `/print`: karteczki A6 z QR i nazwą, druk przez przeglądarkę
-- [ ] Rotacja tokenu z potwierdzeniem
-- [ ] Middleware admina gotowy pod Cloudflare Access (nagłówek/JWT), lokalnie `ADMIN_DEV_BYPASS=1`
+- [x] Schemat `events` (+ migracja `0000_create_events`), generowanie tokenu i sluga (polskie znaki → łacińskie)
+- [x] `/admin` lista, `/admin/events/new` formularz z live podglądem linku
+- [x] QR (biblioteka `qrcode`, SVG + PNG do pobrania), kopiowanie linku
+- [x] `/print`: karteczki A6 z QR i nazwą, druk przez przeglądarkę
+- [x] Rotacja tokenu z potwierdzeniem
+- [x] Aktywacja szkicu; minimalna strona gościa `/e/[eventRef]` (nazwa, data, status, „link nieaktualny”)
+- [x] Biblioteka komponentów: shadcn/ui (new-york, Radix) z tokenami projektu
+- [x] `requireAdmin()` (layout admina + każda Server Action) gotowy pod Cloudflare Access, lokalnie `ADMIN_DEV_BYPASS=1`
       **Gotowe gdy:** da się stworzyć wydarzenie i zeskanować działający QR telefonem.
 
 ### Faza 2 — Upload gościa
@@ -288,7 +292,8 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ### Faza 8 — Podpięcie Cloudflare i deploy
 
-- [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`
+- [ ] Przed pierwszym deployem: weryfikacja podpisu JWT Cloudflare Access w `requireAdmin()` (sama obecność nagłówka na `workers.dev` da się podrobić)
+- [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`, zmienna `APP_URL` z docelową domeną
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
 - [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter
 - [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji)

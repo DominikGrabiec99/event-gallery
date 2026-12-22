@@ -3,6 +3,9 @@ import { apiError } from "@/lib/api/errors";
 import { getDb } from "@/lib/db/client";
 import { getStorage, getStorageDriver } from "@/lib/storage";
 
+// Zawsze dynamicznie: sprawdza bindingi przy każdym żądaniu, nigdy przy buildzie.
+export const dynamic = "force-dynamic";
+
 /** Sprawdza, czy bindingi D1 i storage działają (lokalnie i po deployu). */
 export async function GET() {
   try {

@@ -4,7 +4,7 @@ export default function HomePage() {
       <h1 className="font-display text-5xl leading-none font-normal">
         Galeria wydarzenia
       </h1>
-      <p className="text-base leading-relaxed text-text-muted">
+      <p className="text-base leading-relaxed text-muted-foreground">
         Aby dodać zdjęcia, filmy lub życzenia, zeskanuj kod QR z zaproszenia
         albo ze stołu i otwórz link od organizatora.
       </p>
