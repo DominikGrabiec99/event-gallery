@@ -1,0 +1,139 @@
+# Event Gallery — CLAUDE.md
+
+Aplikacja webowa do zbierania zdjęć i filmów od gości wydarzeń (pierwsze użycie: wesele, czerwiec 2028).
+Gość skanuje kod QR → wrzuca zdjęcia/filmy bez logowania → wszyscy widzą je od razu w galerii i mogą je pobrać.
+Goście mogą też zostawić wpis w księdze gości (tekst + opcjonalnie zdjęcie lub film).
+Aplikacja jest wielokrotnego użytku: admin tworzy wiele wydarzeń, każde ma własny link z tokenem i kod QR.
+
+Szczegółowy plan, model danych i fazy: `docs/PLAN.md`. Czytaj go przed każdą nową funkcjonalnością.
+
+## Stack
+
+- Next.js (App Router) + TypeScript (strict) + React
+- Hosting: Cloudflare Workers przez `@opennextjs/cloudflare`
+- Pliki: Cloudflare R2 (upload bezpośrednio z przeglądarki przez presigned URL)
+- Baza: Cloudflare D1 (SQLite) + Drizzle ORM, migracje w `drizzle/`
+- Walidacja: Zod (współdzielone schematy klient/serwer)
+- Style: Tailwind CSS z tokenami z `src/styles/tokens.css`
+- Testy: Vitest (unit), Playwright (e2e, profile mobilne iPhone + Pixel)
+- Jakość: Knip (nieużywane pliki, eksporty, typy i zależności), jscpd (duplikaty kodu)
+- Admin chroniony przez Cloudflare Access (ścieżki `/admin*` i `/api/admin*`)
+
+## Komendy
+
+```bash
+npm run dev            # next dev (bindings przez initOpenNextCloudflareForDev)
+npm run preview        # build + lokalny podgląd na runtime Workers
+npm run lint           # eslint
+npm run typecheck      # tsc --noEmit
+npm run test           # vitest
+npm run test:e2e       # playwright
+npm run db:generate    # drizzle-kit generate
+npm run db:migrate:local
+npm run knip           # nieużywany kod i zależności
+npm run dupes          # duplikaty kodu (jscpd)
+npm run check          # lint + typecheck + test + knip + dupes
+```
+
+Zadanie jest skończone dopiero, gdy `npm run check` przechodzi bez błędów.
+
+## Środowisko: najpierw lokalnie, Cloudflare na końcu
+
+- Cała aplikacja powstaje i działa lokalnie, bez konta Cloudflare: D1 i R2 są emulowane przez Wranglera (`.wrangler/`), `database_id` w `wrangler.jsonc` to placeholder.
+- Dostęp do plików wyłącznie przez `StorageAdapter` z `src/lib/storage`:
+  - `LocalStorageAdapter` (dev/test): upload i download przez lokalne endpointy `/api/dev-storage/*` zapisujące do lokalnego bindingu R2,
+  - `R2PresignedStorageAdapter` (prod): presigned PUT/GET do R2.
+  Wybór adaptera po zmiennej `STORAGE_DRIVER` (`local` | `r2`). Żaden inny kod nie importuje R2 ani presignu bezpośrednio.
+- Endpointy `/api/dev-storage/*` istnieją tylko gdy `STORAGE_DRIVER=local`.
+- Admin lokalnie bez Cloudflare Access (`ADMIN_DEV_BYPASS=1`).
+- Podpięcie prawdziwego Cloudflare to ostatnia faza planu (Faza 8).
+
+## Struktura
+
+```
+src/
+  app/
+    e/[eventRef]/            # strony gościa (eventRef = "<slug>-<token>")
+      page.tsx               # start
+      upload/page.tsx
+      gallery/page.tsx
+      m/[mediaId]/page.tsx   # podgląd pojedynczego pliku
+      wishes/page.tsx        # księga gości – lista
+      wishes/new/page.tsx    # księga gości – nowy wpis
+    admin/                   # panel admina (Cloudflare Access)
+      page.tsx               # lista wydarzeń
+      events/new/page.tsx
+      events/[id]/page.tsx           # przegląd + statystyki
+      events/[id]/moderation/page.tsx
+      events/[id]/share/page.tsx     # link, QR, druk
+      events/[id]/print/page.tsx     # karteczki na stoły (@page A6)
+      events/[id]/settings/page.tsx
+    api/
+      e/[token]/...          # API gościa
+      admin/...              # API admina
+  features/
+    upload/                  # kolejka, kompresja, miniatury, retry
+    gallery/                 # siatka, polling, zaznaczanie, viewer
+    download/                # Web Share API, ZIP (client-zip)
+    wishes/                  # księga gości: formularz, lista, edycja 15 min
+    events/                  # tworzenie wydarzeń, tokeny, QR
+    admin/                   # moderacja, ustawienia, statystyki
+  lib/
+    db/                      # schema.ts, client.ts, queries/
+    r2/                      # presign PUT/GET, klucze obiektów
+    validation/              # schematy Zod
+    guest/                   # guestId + guestName w localStorage
+  components/ui/             # Button, Input, Tabs, Toggle, ProgressBar, Sheet
+  styles/tokens.css
+drizzle/                     # migracje
+tests/e2e/
+```
+
+## Zasady kodu
+
+- **Nie duplikuj kodu.** Zanim napiszesz nowy helper, hook, komponent, schemat Zod albo zapytanie do bazy, przeszukaj `src/lib`, `src/features/*` i `src/components/ui`. Reużywaj albo wydziel wspólną część; nie kopiuj z drobnymi zmianami.
+- Gdy ten sam fragment pojawia się drugi raz, wydziel go od razu (do `src/lib` albo `src/components/ui`).
+- **Nie zostawiaj nieużywanego kodu**: usuń nieużywane eksporty, pliki, typy i zależności. `npm run knip` musi być czysty.
+- Nie wyłączaj reguł Knip/jscpd ani nie dodawaj ignorów, żeby ominąć błąd. Wyjątek tylko z komentarzem uzasadniającym, zaakceptowany przez użytkownika.
+- Logika domenowa w `src/features/<obszar>`; `app/` zawiera tylko routing i składanie widoków.
+- Server Components domyślnie, `"use client"` tylko tam, gdzie potrzebna interakcja.
+- Każde wejście API walidowane schematem Zod z `src/lib/validation`; te same schematy na kliencie.
+- Odpowiedzi błędów API: `{ error: { code: string, message: string, field?: string } }`; `message` po polsku i zrozumiały dla gościa.
+- W produkcji pliki nie przechodzą przez Workera: upload i download idą bezpośrednio do/z R2 przez presigned URL (lokalnie obsługuje to `LocalStorageAdapter`).
+- Klucze R2: `events/<eventId>/originals/<mediaId>.<ext>` i `events/<eventId>/thumbs/<mediaId>.webp`.
+- Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
+- Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
+- Teksty UI po polsku, kod i nazwy po angielsku.
+- Bez nowych zależności bez uzasadnienia w opisie zadania.
+
+## UX — obowiązkowe
+
+Każdy widok i każda akcja asynchroniczna musi mieć stany: loading, empty, error (z akcją „Spróbuj ponownie”) i success. Checklist: skill `ux-states`.
+
+- Mobile first: projektujemy dla 390 px, potem desktop.
+- Cele dotyku min. 44 px, główne przyciski 56 px na dole ekranu.
+- Jedna główna akcja na ekran.
+- Kontrast tekstu min. 4.5:1; prawdziwe `<button>`, `<a>`, `<label>`; `aria-label` na przyciskach z samą ikoną.
+- Słaby internet na sali to główne ryzyko: upload musi mieć kolejkę, retry z backoffem i czytelne statusy.
+
+## Design tokens
+
+- Tło `#FFFFFF`, powierzchnia `#F2F0EC`, ramki `#D6D3CC`, tekst `#161616`, tekst drugorzędny `#5F5D58`, błąd `#A3361F`
+- Akcent: `--color-accent` = `#2F4A3A` (TODO: kolor do potwierdzenia, zmieniany tylko w `tokens.css`)
+- Fonty: Inter (UI), Instrument Serif (tylko nazwy wydarzeń i tytuły)
+- Promienie: 10 / 14 / 16 px; przyciski 56 px wysokości na mobile
+
+## Workflow agentów
+
+1. Nowa funkcjonalność: `planner` → `implementer` → `test-writer` → `code-reviewer`.
+2. Jeśli `code-reviewer` zwróci `CHANGES_REQUESTED` albo testy nie przechodzą, przekaż listę uwag do `implementer` i powtórz review. Maksymalnie 3 iteracje; potem zatrzymaj się i opisz problem użytkownikowi.
+3. Drobne poprawki (literówka, jeden plik, bez logiki) rób bez agentów.
+4. `test-writer` i `code-reviewer` zawsze uruchamiają `npm run knip` i `npm run dupes`. Nowe znaleziska w zmienionym kodzie to błąd blokujący.
+5. Po zakończeniu fazy zaktualizuj checkboxy w `docs/PLAN.md`.
+
+## Czego nie robić
+
+- Nie uruchamiaj `wrangler login`, `wrangler deploy`, `git push`, migracji na zdalnej bazie ani nie usuwaj obiektów z R2 bez wyraźnej prośby.
+- Nie czytaj ani nie commituj `.dev.vars` / `.env*`.
+- Nie dodawaj logowania dla gości. Dostęp gościa = znajomość linku z tokenem.
+- Nie zmieniaj formatu linku `/e/<slug>-<token>` (wydrukowane kody QR muszą działać).

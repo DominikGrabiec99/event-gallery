@@ -1,0 +1,300 @@
+# Event Gallery — plan projektu
+
+Status: założenia zatwierdzone, design w Claude Design (9 ekranów). Termin produkcyjny: wesele, czerwiec 2028.
+Kolejność: cała aplikacja lokalnie (Fazy 0–7), podpięcie Cloudflare i deploy na końcu (Faza 8). Świadomie akceptujemy, że część problemów (CORS, presign, limity Workers) wyjdzie dopiero w Fazie 8.
+Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem, po Fazie 8.
+
+---
+
+## 1. Cele i zakres
+
+### Must have (MVP)
+- Admin tworzy wydarzenie → dostaje link `/e/<slug>-<token>` i kod QR (PNG + karteczki do druku).
+- Gość bez logowania: opcjonalne imię → wybór wielu zdjęć/filmów → upload z postępem i retry.
+- Galeria dostępna od razu: siatka miniatur, zakładki Wszystkie / Filmy / Moje, podgląd pełnoekranowy.
+- Pobieranie: na telefonie przez Web Share API (zapis do Zdjęć/galerii), na komputerze ZIP zaznaczonych.
+- Admin: statystyki, zajęte miejsce, moderacja (ukryj/usuń), ustawienia, zamknięcie uploadu.
+- Księga gości: wpis tekstowy + opcjonalnie jedno zdjęcie lub film, lista wpisów, moderacja, eksport do PDF.
+
+### Should have
+- Akceptacja przed publikacją (opcjonalna per wydarzenie).
+- Usuwanie własnych plików przez gościa.
+- Paczka „całe wydarzenie” do pobrania.
+- Hasło do galerii (opcjonalne, poza tokenem).
+
+### Out of scope (na teraz)
+- Konta gości, komentarze, polubienia.
+- Pokaz slajdów na żywo na sali.
+- Edycja zdjęć, filtry.
+- Transkodowanie wideo po stronie serwera.
+
+---
+
+## 2. Limity i założenia techniczne
+
+| Parametr | Wartość |
+|---|---|
+| Zdjęcia | JPEG, PNG, HEIC/HEIF, WebP; max 30 MB oryginał |
+| Filmy | MP4, MOV; max 60 s (konfigurowalne per wydarzenie), max 200 MB |
+| Miniatura | WebP, dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce |
+| Upload | presigned PUT do R2, max 3 równoległe, retry z backoffem (1s, 3s, 10s, 30s) |
+| Galeria | polling co 15 s, paginacja kursorowa po 60 elementów |
+| Pobieranie mobile | Web Share API w paczkach po max 15 plików |
+| Pobieranie desktop | ZIP w przeglądarce (`client-zip`, bez kompresji), max ~2 GB na paczkę |
+| Wpis w księdze | tekst 1–1000 znaków, max 1 załącznik (zdjęcie lub film, te same limity co w galerii); edycja/usunięcie przez autora do 15 min |
+| Linki do plików | presigned GET, ważne 1 h, z `response-content-disposition` |
+| Koszt docelowy | R2: 10 GB gratis, potem ~$0.015/GB-mies.; egress darmowy |
+
+---
+
+## 3. Architektura
+
+```
+Telefon gościa ──(1) POST /api/e/:token/uploads ─────────► Worker (Next.js)
+               ◄─ presigned PUT (original + thumb) ─────────  │ D1: media(status=uploading)
+               ──(2) PUT pliku ────────────────────────────► R2
+               ──(3) POST /api/e/:token/uploads/:id/complete ► Worker: HEAD w R2, status=visible|pending
+Galeria        ──    GET /api/e/:token/media?cursor= ───────► Worker: D1 + presigned GET
+               ──    GET plików ────────────────────────────► R2 (bezpośrednio)
+Admin          ──    /admin/* (Cloudflare Access) ──────────► Worker: D1 + R2
+```
+
+- Worker nigdy nie przesyła bajtów plików w produkcji, tylko podpisuje URL-e.
+- Dostęp do plików wyłącznie przez interfejs `StorageAdapter` (`src/lib/storage`):
+  ```ts
+  interface StorageAdapter {
+    createUploadTarget(key: string, opts: { mime: string; sizeBytes: number }): Promise<{ url: string; headers: Record<string, string> }>;
+    createDownloadUrl(key: string, opts?: { filename?: string; expiresIn?: number }): Promise<string>;
+    head(key: string): Promise<{ sizeBytes: number } | null>;
+    delete(keys: string[]): Promise<void>;
+  }
+  ```
+  `LocalStorageAdapter` (dev/test, lokalny binding R2 przez `/api/dev-storage/*`) i `R2PresignedStorageAdapter` (prod). Wybór przez `STORAGE_DRIVER`.
+- Do Fazy 8 wszystko działa lokalnie (Wrangler emuluje D1 i R2), bez konta Cloudflare.
+- R2 bucket prywatny; CORS pozwala na PUT/GET/HEAD z domeny aplikacji.
+- Bindings: `DB` (D1), `MEDIA` (R2); sekrety S3 do presignu (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`) w `.dev.vars` / Wrangler secrets.
+- Presign: `aws4fetch` (lekki, działa w Workers).
+
+---
+
+## 4. Model danych (D1 / Drizzle)
+
+### `events`
+| kolumna | typ | uwagi |
+|---|---|---|
+| id | text PK | uuid |
+| slug | text | z nazwy, tylko kosmetyczny |
+| token | text unique | 10 znaków base36, lookup po tokenie |
+| name | text | wyświetlana gościom |
+| type | text | wedding / birthday / christening / corporate / other |
+| event_date | text | ISO date |
+| status | text | draft / active / closed |
+| upload_closes_at | integer null | unix ms; po tym czasie upload zablokowany |
+| allow_download | integer | bool, domyślnie 1 |
+| require_approval | integer | bool, domyślnie 0 |
+| show_author | integer | bool, domyślnie 1 |
+| max_video_seconds | integer | domyślnie 60 |
+| password_hash | text null | opcjonalne hasło galerii |
+| created_at | integer | unix ms |
+
+### `media`
+| kolumna | typ | uwagi |
+|---|---|---|
+| id | text PK | uuid |
+| event_id | text FK | index |
+| kind | text | photo / video |
+| status | text | uploading / pending / visible / hidden / failed |
+| original_key | text | klucz R2 |
+| thumb_key | text null | null gdy miniatura się nie udała |
+| mime | text | |
+| size_bytes | integer | |
+| width, height | integer null | |
+| duration_s | real null | filmy |
+| guest_id | text | uuid z localStorage gościa |
+| guest_name | text null | |
+| taken_at | integer null | z EXIF, jeśli dostępne |
+| created_at | integer | index (event_id, created_at) do paginacji |
+
+### `wishes` (księga gości)
+| kolumna | typ | uwagi |
+|---|---|---|
+| id | text PK | uuid |
+| event_id | text FK | index (event_id, created_at) |
+| guest_id | text | autor (uuid z localStorage) |
+| guest_name | text | wymagane przy wpisie |
+| body | text | 1–1000 znaków, czysty tekst (bez HTML) |
+| media_id | text null FK → media | opcjonalny załącznik |
+| status | text | pending / visible / hidden |
+| created_at, updated_at | integer | |
+
+`media` dostaje kolumnę `wish_id text null`. Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze. W `events` dochodzi `guestbook_enabled integer` (domyślnie 1).
+
+Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran „Link nieaktualny”.
+
+---
+
+## 5. API
+
+### Gość (`/api/e/:token/...`)
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/` | dane wydarzenia do ekranu startowego (name, date, limity, uploadOpen) |
+| POST | `/uploads` | `{ kind, mime, sizeBytes, durationS?, guestId, guestName? }` → `{ mediaId, originalUrl, thumbUrl }` |
+| POST | `/uploads/:id/complete` | weryfikuje obiekt w R2 (HEAD), ustawia status |
+| GET | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów |
+| DELETE | `/media/:id` | tylko gdy `guestId` się zgadza |
+| GET | `/wishes?cursor` | lista wpisów z presigned URL-ami załączników |
+| POST | `/wishes` | `{ guestId, guestName, body, mediaId? }`; załącznik najpierw przez `/uploads` z `wishDraft: true` |
+| PATCH / DELETE | `/wishes/:id` | tylko autor (`guestId`), do 15 min od utworzenia |
+
+### Admin (`/api/admin/...`)
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET/POST | `/events` | lista / utworzenie |
+| GET/PATCH | `/events/:id` | szczegóły + statystyki / ustawienia, status |
+| POST | `/events/:id/rotate-token` | nowy link |
+| GET | `/events/:id/media?status` | lista do moderacji |
+| PATCH | `/media/:id` | `{ status: visible / hidden }` |
+| DELETE | `/media/:id` | usuwa wiersz i oba obiekty z R2 |
+| GET | `/events/:id/wishes?status` | wpisy do moderacji |
+| PATCH / DELETE | `/wishes/:id` | ukryj / pokaż / usuń (z załącznikiem) |
+| GET | `/events/:id/guestbook.pdf` | eksport księgi (patrz Faza 6) |
+| GET | `/events/:id/usage` | suma bajtów, liczby, szacowany koszt |
+
+Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`, `EDIT_WINDOW_CLOSED`, `EVENT_NOT_FOUND`, `UPLOAD_CLOSED`, `FILE_TOO_LARGE`, `VIDEO_TOO_LONG`, `UNSUPPORTED_TYPE`, `RATE_LIMITED`.
+
+---
+
+## 6. Ekrany (zgodnie z designem)
+
+| # | Ekran | Ścieżka | Kluczowe stany |
+|---|---|---|---|
+| 1 | Start | `/e/[eventRef]` | link nieaktualny, upload zamknięty, hasło |
+| 2 | Wysyłanie | `/e/[eventRef]/upload` | kolejka, % per plik, „czeka na sieć”, błąd z akcją, film za długi |
+| 3 | Galeria | `/e/[eventRef]/gallery` | pusta galeria, ładowanie, tryb zaznaczania, pasek „Zapisz w telefonie” |
+| 4 | Podgląd | `/e/[eventRef]/m/[id]` | swipe, autor + godzina, zapis, udostępnij, usuń (własne) |
+| 5 | Galeria desktop | ta sama ścieżka, layout responsywny | filtry, autor, ZIP zaznaczonych, ZIP całości |
+| 6 | Panel wydarzenia | `/admin/events/[id]` | statystyki, R2 usage, ostatnio dodane, ustawienia |
+| 8 | Księga gości – lista | `/e/[eventRef]/wishes` | pusta księga, ładowanie, odtwarzanie filmu w karcie |
+| 9 | Księga gości – nowy wpis | `/e/[eventRef]/wishes/new` | walidacja, upload załącznika z postępem, edycja 15 min |
+| 7 | Wydarzenia + link/QR | `/admin`, `/admin/events/new`, `/share` | live podgląd linku i QR, rotacja tokenu, druk |
+
+---
+
+## 7. Fazy realizacji
+
+### Faza 0 — Setup (bez konta Cloudflare)
+- [ ] Next.js + TS strict + `@opennextjs/cloudflare`, `wrangler.jsonc` z bindingami `DB` i `MEDIA` (placeholder `database_id`, emulacja lokalna)
+- [ ] Tailwind + `tokens.css` + fonty (Inter, Instrument Serif przez `next/font`)
+- [ ] ESLint, Prettier, Vitest, Playwright (projekty: iPhone 14, Pixel 7, Desktop Chrome)
+- [ ] Drizzle + pierwsza migracja, skrypty `db:*`
+- [ ] Knip: `knip.json` (entry: `src/app/**`, skrypty, configi; projekt: `src/**`), skrypt `npm run knip`
+- [ ] jscpd: `.jscpd.json` (ścieżka `src`, `minTokens: 50`, `threshold: 0`, ignorowane: `drizzle/**`, wygenerowane pliki), skrypt `npm run dupes`
+- [ ] Skrypt `npm run check` = lint + typecheck + test + knip + dupes
+- [ ] `StorageAdapter` + `LocalStorageAdapter` + endpointy `/api/dev-storage/*` (z testami)
+- [ ] CI (GitHub Actions): `npm run check`
+- [ ] Komponenty bazowe `components/ui`: Button, Input, Tabs, Toggle, ProgressBar
+**Gotowe gdy:** `npm run preview` pokazuje pustą stronę na lokalnym runtime Workers, `npm run check` i CI zielone.
+
+### Faza 1 — Wydarzenia, link i QR (admin)
+- [ ] Schemat `events`, generowanie tokenu i sluga (polskie znaki → łacińskie)
+- [ ] `/admin` lista, `/admin/events/new` formularz z live podglądem linku
+- [ ] QR (biblioteka `qrcode`, SVG + PNG do pobrania), kopiowanie linku
+- [ ] `/print`: karteczki A6 z QR i nazwą, druk przez przeglądarkę
+- [ ] Rotacja tokenu z potwierdzeniem
+- [ ] Middleware admina gotowy pod Cloudflare Access (nagłówek/JWT), lokalnie `ADMIN_DEV_BYPASS=1`
+**Gotowe gdy:** da się stworzyć wydarzenie i zeskanować działający QR telefonem.
+
+### Faza 2 — Upload gościa
+- [ ] Ekran startowy z danymi wydarzenia, imię w localStorage, `guestId` (uuid)
+- [ ] Wybór wielu plików (`accept="image/*,video/*"`), walidacja typu, rozmiaru, długości filmu przed wysłaniem
+- [ ] Miniatury w przeglądarce: zdjęcia przez `createImageBitmap` + canvas → WebP; filmy: klatka z `<video>`; HEIC bez obsługi dekodowania → bez miniatury (placeholder), oryginał i tak idzie
+- [ ] Kolejka: max 3 równolegle, retry z backoffem, status „czeka na sieć” przy `navigator.onLine === false`
+- [ ] Upload przez `StorageAdapter.createUploadTarget` + `complete` (lokalnie LocalStorageAdapter); obsługa `UPLOAD_CLOSED`, `VIDEO_TOO_LONG` itd.
+- [ ] Ostrzeżenie przed zamknięciem strony (`beforeunload`) gdy kolejka niepusta
+- [ ] Rate limit per `guestId` i IP (np. 300 plików/h)
+**Gotowe gdy:** 50 zdjęć + 3 filmy wysyłają się na throttlingu „Slow 3G” bez utraty plików.
+
+### Faza 3 — Galeria i podgląd
+- [ ] Siatka 3 kolumny mobile / auto-fill desktop, lazy loading, paginacja kursorowa
+- [ ] Polling co 15 s (tylko gdy karta widoczna), nowe elementy na górze
+- [ ] Zakładki Wszystkie / Filmy / Moje
+- [ ] Viewer: swipe, strzałki, klawiatura na desktopie, autor + godzina
+- [ ] Usuwanie własnych plików
+- [ ] Puste stany i błędy wg `ux-states`
+**Gotowe gdy:** galeria z 3000 elementów przewija się płynnie na średnim Androidzie.
+
+### Faza 3b — Księga gości
+- [ ] Migracja: tabela `wishes`, `media.wish_id`, `events.guestbook_enabled`
+- [ ] Ekran startowy: akcja „Wpisz życzenia” (gdy księga włączona)
+- [ ] Formularz: imię (z localStorage), treść z licznikiem znaków, opcjonalny załącznik (zdjęcie lub film) przez istniejący moduł uploadu
+- [ ] Zapis wpisu dopiero po udanym uploadzie załącznika; wpis bez załącznika od razu
+- [ ] Lista wpisów: karty z imieniem, godziną, tekstem i miniaturą/odtwarzaczem, paginacja + polling
+- [ ] Edycja/usunięcie własnego wpisu do 15 min
+- [ ] Galeria wyklucza załączniki wpisów
+- [ ] Admin: moderacja wpisów, włącznik księgi, akceptacja przed publikacją (wspólne ustawienie z galerią)
+**Gotowe gdy:** gość dodaje wpis z filmem na słabej sieci, a admin może go ukryć.
+
+### Faza 4 — Pobieranie
+- [ ] Tryb zaznaczania (mobile i desktop), licznik
+- [ ] Mobile: `navigator.canShare({ files })` → dwa kroki „Przygotuj” → „Zapisz”, paczki po 15
+- [ ] Fallback `<a download>` gdy brak Web Share
+- [ ] Desktop: ZIP zaznaczonych (`client-zip`, streaming, pasek postępu)
+- [ ] Respektuj `allow_download`
+**Gotowe gdy:** zapis 10 zdjęć do aplikacji Zdjęcia na iPhonie i do galerii na Androidzie działa.
+
+### Faza 5 — Panel wydarzenia
+- [ ] Statystyki: zdjęcia, filmy, liczba gości, zajęte GB, szacowany koszt
+- [ ] Moderacja: ukryj / pokaż / usuń (R2 + D1)
+- [ ] Ustawienia: upload on/off, pobieranie, akceptacja, autor, hasło, limit filmu, `upload_closes_at`
+- [ ] Kolejka akceptacji gdy `require_approval`
+**Gotowe gdy:** ukryty plik znika u gości przy następnym pollingu.
+
+### Faza 6 — Eksport całego wydarzenia
+- [ ] Decyzja: (a) skrypt admina `scripts/export-event.ts` pobiera wszystko z R2 i tworzy paczki ZIP ≤ 2 GB wrzucane do `events/<id>/exports/`, albo (b) ZIP strumieniowany w przeglądarce partiami
+- [ ] Przycisk „Pobierz całe wydarzenie” pokazuje listę paczek
+- [ ] Eksport księgi gości do PDF: strona tytułowa (nazwa, data), wpisy chronologicznie, zdjęcia z załączników; filmy jako klatka + krótki link/QR do filmu w galerii. Wariant: strona `/admin/events/[id]/guestbook/print` z CSS print (A5) → „Zapisz jako PDF”
+- [ ] Załączniki wpisów w paczce ZIP w osobnym folderze `ksiega-gosci/`
+**Gotowe gdy:** paczki całego wydarzenia pobierają się na komputerze.
+
+### Faza 7 — Hardening i pilot
+- [ ] Testy e2e głównych flow na profilach mobilnych
+- [ ] Audyt dostępności (axe w Playwright)
+- [ ] Polityka prywatności / informacja dla gości (RODO): gdzie trafiają pliki, jak długo, jak usunąć
+- [ ] Przegląd całego repo: `npm run knip` i `npm run dupes` czyste, usunięty martwy kod
+
+### Faza 8 — Podpięcie Cloudflare i deploy
+- [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`
+- [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
+- [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter
+- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji)
+- [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2`
+- [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową
+- [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
+- [ ] Domena, Cloudflare Access na `/admin*` i `/api/admin*`
+- [ ] Alert budżetowy, logi Workers
+- [ ] Pilot na mniejszym wydarzeniu, lista poprawek
+- [ ] Test zasięgu i Wi-Fi na sali przed weselem
+**Gotowe gdy:** gość z telefonu na LTE wrzuca zdjęcie i film, a drugi telefon zapisuje je do galerii.
+---
+
+## 8. Otwarte decyzje
+
+- [ ] Kolor akcentu (obecnie `#2F4A3A`)
+- [ ] Domena
+- [ ] Eksport całości: wariant (a) czy (b)
+- [ ] Jak długo trzymać pliki po wydarzeniu (propozycja: 6 miesięcy, potem archiwum lokalne i usunięcie z R2)
+- [ ] Księga gości: czy wpisy pokazywać też w pokazie slajdów (jeśli pokaz wejdzie do zakresu)
+- [ ] Czy filmy powyżej limitu odrzucać, czy pozwolić przyciąć w przeglądarce (trudne, raczej odrzucać z jasnym komunikatem)
+
+## 9. Ryzyka
+
+| Ryzyko | Mitigacja |
+|---|---|
+| Problemy integracji z Cloudflare wychodzą późno (Faza 8) | `StorageAdapter` z testami kontraktowymi, kod od początku pod runtime Workers, zapas czasu przed pilotem |
+| Słaby internet na sali | kolejka + retry, małe miniatury, test na miejscu, ew. Wi-Fi dla gości |
+| HEIC na Androidzie/Chrome | brak miniatury → placeholder; oryginał zawsze zapisany |
+| Duże filmy 4K | limit 60 s / 200 MB walidowany przed wysłaniem |
+| Koszty | limity + alert budżetowy, usuwanie po 6 mies. |
+| Wyciek linku | token w linku, rotacja, opcjonalne hasło |
+| Limity Web Share na iOS | paczki po 15, dwa kroki z gestem użytkownika |
