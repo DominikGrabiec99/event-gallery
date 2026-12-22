@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
+import {
+  createEventViaForm,
+  fillEventName,
+  uniqueEventName,
+} from "../helpers/admin-events";
 
 test("admin tworzy wydarzenie i dostaje działający link z kodem QR", async ({
   page,
@@ -28,7 +32,7 @@ test("admin tworzy wydarzenie i dostaje działający link z kodem QR", async ({
 
 test("formularz pokazuje błąd przy zbyt krótkiej nazwie", async ({ page }) => {
   await page.goto("/admin/events/new");
-  await page.getByLabel("Nazwa wyświetlana gościom").fill("A");
+  await fillEventName(page, "A");
   await page.getByRole("button", { name: "Utwórz i aktywuj" }).click();
 
   await expect(
@@ -50,7 +54,7 @@ test("po błędzie walidacji formularz zachowuje wpisaną datę i typ", async ({
   await expect(page.getByLabel(/^Data/)).toHaveValue("2028-05-01");
 
   const name = uniqueEventName(testInfo, "Chrzciny Zosi");
-  await page.getByLabel("Nazwa wyświetlana gościom").fill(name);
+  await fillEventName(page, name);
   await page.getByRole("button", { name: "Utwórz i aktywuj" }).click();
   await expect(page).toHaveURL(/\/share$/);
   await expect(page.getByText("Chrzciny · 1 maja 2028")).toBeVisible();
@@ -58,7 +62,7 @@ test("po błędzie walidacji formularz zachowuje wpisaną datę i typ", async ({
 
 test("podgląd linku aktualizuje się na żywo z nazwy", async ({ page }) => {
   await page.goto("/admin/events/new");
-  await page.getByLabel("Nazwa wyświetlana gościom").fill("Chrzciny Zosi");
+  await fillEventName(page, "Chrzciny Zosi");
   await expect(page.getByText(/\/e\/chrzciny-zosi-•{10}/)).toBeVisible();
 });
 

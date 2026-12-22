@@ -1,8 +1,26 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
+import { slugify } from "../../src/features/events/ref";
 
 /** Unikalna nazwa wydarzenia per test i projekt (testy działają równolegle na wspólnej bazie). */
 export function uniqueEventName(testInfo: TestInfo, base: string): string {
   return `${base} ${testInfo.project.name} ${Date.now().toString(36)}`;
+}
+
+/**
+ * Wpisuje nazwę wydarzenia i czeka, aż podgląd linku ją pokaże. Wpisanie przed
+ * hydratacją Reacta (wolny WebKit w CI) zostałoby nadpisane, więc ponawiamy.
+ */
+export async function fillEventName(page: Page, name: string): Promise<void> {
+  const input = page.getByLabel("Nazwa wyświetlana gościom");
+  await expect(async () => {
+    await input.fill(name);
+    await expect(page.getByText(/Link dla gości:/)).toContainText(
+      `/e/${slugify(name)}-`,
+      {
+        timeout: 1000,
+      },
+    );
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Tworzy wydarzenie przez formularz admina i zwraca link gościa ze strony udostępniania. */
@@ -11,7 +29,7 @@ export async function createEventViaForm(
   options: { name: string; type?: string; date?: string; activate?: boolean },
 ): Promise<string> {
   await page.goto("/admin/events/new");
-  await page.getByLabel("Nazwa wyświetlana gościom").fill(options.name);
+  await fillEventName(page, options.name);
   if (options.type) {
     await page.getByRole("radio", { name: options.type }).click();
   }
