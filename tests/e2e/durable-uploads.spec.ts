@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   test as base,
   expect,
@@ -16,18 +19,20 @@ import { fixture, tiles, uploadRow as row, wishCards } from "../helpers/guest";
 const test = base.extend({
   context: async ({ browserName, browser }, provide, testInfo) => {
     const options = testInfo.project.use;
-    const context: BrowserContext =
+    // Nie w `test-results`: WebKit nie przyjmuje polskich liter w ścieżce.
+    const profile =
       browserName === "webkit"
-        ? await webkit.launchPersistentContext(
-            testInfo.outputPath("profile"),
-            options,
-          )
-        : await browser.newContext(options);
+        ? await mkdtemp(path.join(tmpdir(), "webkit-profile-"))
+        : null;
+    const context: BrowserContext = profile
+      ? await webkit.launchPersistentContext(profile, options)
+      : await browser.newContext(options);
     // Przeładowanie z niewysłanymi plikami pyta o potwierdzenie.
     context.on("page", acceptDialogs);
     context.pages().forEach(acceptDialogs);
     await provide(context);
     await context.close();
+    if (profile) await rm(profile, { recursive: true, force: true });
   },
 });
 
