@@ -44,6 +44,11 @@ export const events = sqliteTable("events", {
     .default(true),
   maxVideoSeconds: integer("max_video_seconds").notNull().default(60),
   passwordHash: text("password_hash"),
+  /**
+   * Rośnie, gdy z list gości coś znika albo się zmienia (ukrycie, usunięcie,
+   * edycja, podpisy autorów) — klient przeładowuje wtedy wczytany zakres.
+   */
+  contentRevision: integer("content_revision").notNull().default(0),
   createdAt: integer("created_at").notNull().default(nowMs),
 });
 
@@ -115,8 +120,7 @@ export const media = sqliteTable(
     takenAt: integer("taken_at"),
     createdAt: integer("created_at").notNull().default(nowMs),
     /**
-     * Kiedy plik trafił do galerii (potwierdzenie wysyłki; w Fazie 5 także
-     * akceptacja). Galeria sortuje i odświeża po tej dacie, a nie po rejestracji,
+     * Kiedy plik trafił do galerii (potwierdzenie wysyłki albo akceptacja). Galeria sortuje i odświeża po tej dacie, a nie po rejestracji,
      * bo długi film zarejestrowany wcześniej kończy się później niż zdjęcie.
      */
     publishedAt: integer("published_at"),

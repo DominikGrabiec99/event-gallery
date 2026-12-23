@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNotNull, isNull, or, type SQL } from "drizzle-orm";
-import { mediaNotFound } from "@/lib/api/errors";
+import { deleteFailed, mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
-import { deleteMediaRecords, findGuestMedia } from "@/lib/db/queries/media";
+import { deleteContent } from "@/lib/db/queries/content";
+import { findGuestMedia } from "@/lib/db/queries/media";
 import { media, type EventRecord, type MediaRecord } from "@/lib/db/schema";
 import type { StorageAdapter } from "@/lib/storage/types";
 import {
@@ -53,7 +54,7 @@ function filterConditions(event: EventRecord, query: GalleryQuery): SQL[] {
 
 export async function toGalleryItem(
   record: MediaRecord,
-  event: EventRecord,
+  event: Pick<EventRecord, "showAuthor">,
   storage: StorageAdapter,
   guestId: string | undefined,
 ): Promise<GalleryItem> {
@@ -70,6 +71,7 @@ export async function toGalleryItem(
     durationS: record.durationS,
     sizeBytes: record.sizeBytes,
     authorName: event.showAuthor ? record.guestName : null,
+    addedAt: record.createdAt,
     publishedAt: record.publishedAt ?? record.createdAt,
     mine: guestId !== undefined && record.guestId === guestId,
   };
@@ -93,8 +95,10 @@ export async function listGallery(
     )
     .orderBy(...feedOrder(media))
     .limit(FEED_FETCH_LIMIT);
-  return toFeedPage(records, (record) =>
-    toGalleryItem(record, event, storage, query.guestId),
+  return toFeedPage(
+    records,
+    (record) => toGalleryItem(record, event, storage, query.guestId),
+    event.contentRevision,
   );
 }
 
@@ -113,11 +117,11 @@ export async function deleteOwnMedia(
   });
   // Załącznik wpisu usuwa się razem z wpisem w księdze gości.
   if (!record || record.wishId) return mediaNotFound();
-  const failed = await deleteMediaRecords(
-    db,
-    storage,
-    [record],
-    "Nie udało się usunąć pliku. Spróbuj ponownie.",
-  );
-  return failed ?? new Response(null, { status: 204 });
+  const deleted = await deleteContent(db, storage, {
+    eventId: event.id,
+    media: [record],
+  });
+  return deleted
+    ? new Response(null, { status: 204 })
+    : deleteFailed("Nie udało się usunąć pliku. Spróbuj ponownie.");
 }

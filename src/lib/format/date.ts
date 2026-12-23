@@ -45,3 +45,39 @@ export function formatFileTimestamp(timestampMs: number): string {
     .replace(" ", "_")
     .replaceAll(":", "-");
 }
+
+/** Chwila jako wartość pola `datetime-local` w czasie polskim: „2028-06-17T21:14”. */
+export function formatWarsawInput(timestampMs: number): string {
+  return fileTimestampFormatter
+    .format(new Date(timestampMs))
+    .slice(0, 16)
+    .replace(" ", "T");
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Przesunięcie czasu polskiego względem UTC w danej chwili (pełne sekundy). */
+function warsawOffset(timestampMs: number): number {
+  const local = fileTimestampFormatter.format(new Date(timestampMs));
+  return Date.parse(`${local.replace(" ", "T")}Z`) - timestampMs;
+}
+
+/**
+ * Wartość `datetime-local` rozumiana jako czas polski → unix ms. Godzina
+ * powtórzona jesienią oznacza pierwsze wystąpienie, a pominięta wiosną
+ * przesuwa się o godzinę do przodu.
+ *
+ * NaN dla wartości niepełnej albo spoza lat 2000–2100: przy wpisywaniu roku
+ * przeglądarka podaje po drodze np. „0002-…”.
+ */
+export function parseWarsawInput(value: string): number {
+  const year = Number(/^(\d{4})-/.exec(value)?.[1]);
+  const wall = Date.parse(`${value}:00Z`);
+  if (!(year >= 2000 && year <= 2100) || Number.isNaN(wall)) return NaN;
+  const before = wall - warsawOffset(wall - DAY_MS);
+  const after = wall - warsawOffset(wall + DAY_MS);
+  const matching = [before, after].filter(
+    (candidate) => formatWarsawInput(candidate) === value,
+  );
+  return matching.length ? Math.min(...matching) : before;
+}

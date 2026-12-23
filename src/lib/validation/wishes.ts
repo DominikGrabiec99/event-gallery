@@ -45,6 +45,9 @@ export type WishItem = {
   guestName: string;
   body: string;
   status: WishRecord["status"];
+  /** Kiedy wpis dodano (wyświetlana godzina). */
+  addedAt: number;
+  /** Kiedy wpis trafił do księgi (tylko sortowanie i kursor). */
   publishedAt: number;
   edited: boolean;
   mine: boolean;

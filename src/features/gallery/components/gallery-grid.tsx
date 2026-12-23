@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/empty";
 import { InlineLoadError, LoadError } from "@/components/ui/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusNotice } from "@/components/ui/status-notice";
 import type { GalleryFilter, GalleryPage } from "@/lib/validation/gallery";
 import { useUploads } from "@/features/upload/upload-context";
 import { DownloadBar } from "@/features/download/components/download-bar";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils/cn";
 import { useSelection } from "../selection";
 import { SelectionToolbar } from "./selection-toolbar";
 import { useGallery } from "../use-gallery";
+import { useViewerFallback } from "../use-viewer-fallback";
 import { VirtualGrid } from "./virtual-grid";
 import { MediaViewer } from "./media-viewer";
 
@@ -85,6 +87,11 @@ export function GalleryGrid({
     ? gallery.items.findIndex((item) => item.id === viewerId)
     : -1;
 
+  const fallback = useViewerFallback(gallery.items, viewerId, (id) => {
+    if (id) setViewerParam(id, "replace");
+    else closeViewer();
+  });
+
   useEffect(() => {
     if (refreshSignal > 0) void refresh();
   }, [refreshSignal, refresh]);
@@ -100,11 +107,11 @@ export function GalleryGrid({
     setViewerParam(mediaId, "push");
   }, []);
   const activate = selection.active ? selection.toggle : openViewer;
-  const closeViewer = () => {
+  function closeViewer() {
     if (openedFromGrid.current) window.history.back();
     else setViewerParam(null, "replace");
     openedFromGrid.current = false;
-  };
+  }
 
   let content: React.ReactNode;
   if (gallery.status === "loading") {
@@ -179,7 +186,8 @@ export function GalleryGrid({
               setViewerParam(gallery.items[index].id, "replace")
             }
             onClose={closeViewer}
-            renderDownload={
+            notice={fallback.notice}
+            renderActions={
               allowDownload
                 ? (item) => (
                     <ViewerDownloadButton
@@ -190,14 +198,9 @@ export function GalleryGrid({
                   )
                 : undefined
             }
-            onDelete={async (mediaId) => {
-              const next =
-                gallery.items[viewerIndex + 1] ??
-                gallery.items[viewerIndex - 1];
-              await gallery.removeItem(mediaId);
-              if (next) setViewerParam(next.id, "replace");
-              else closeViewer();
-            }}
+            onDelete={(mediaId) =>
+              fallback.expectRemoval(mediaId, () => gallery.removeItem(mediaId))
+            }
           />
         )}
       </>
@@ -220,6 +223,7 @@ export function GalleryGrid({
           onClear={selection.clear}
         />
       )}
+      {viewerIndex < 0 && <StatusNotice>{fallback.notice}</StatusNotice>}
       {content}
       {(selection.active || footer) && (
         <div

@@ -1,23 +1,27 @@
-import { Check, Clock, Film, Image as ImageIcon, Play } from "lucide-react";
+import { Check, Clock, Film, Image as ImageIcon } from "lucide-react";
 import { memo } from "react";
-import { formatDuration } from "@/lib/format/date";
 import { cn } from "@/lib/utils/cn";
 import type { GalleryItem } from "@/lib/validation/gallery";
+import { VideoBadge } from "./video-badge";
 
 /** Memo: przy przewijaniu wirtualnej siatki kafelki nie renderują się ponownie. */
 export const GalleryTile = memo(function GalleryTile({
   item,
   selected,
   onActivate,
+  showStatus = true,
 }: {
   item: GalleryItem;
   /** undefined = poza trybem zaznaczania. */
   selected?: boolean;
   onActivate: (mediaId: string) => void;
+  /** W moderacji status wynika z filtra, więc go nie powtarzamy. */
+  showStatus?: boolean;
 }) {
+  const waiting = showStatus && item.status === "pending";
   const label = `${item.kind === "video" ? "Film" : "Zdjęcie"}${
     item.authorName ? ` od ${item.authorName}` : ""
-  }`;
+  }${waiting ? ", czeka na akceptację" : ""}`;
   return (
     <button
       type="button"
@@ -47,12 +51,7 @@ export const GalleryTile = memo(function GalleryTile({
           )}
         </span>
       )}
-      {item.kind === "video" && (
-        <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white">
-          <Play aria-hidden className="size-2.5 fill-current" />
-          {item.durationS !== null ? formatDuration(item.durationS) : "Film"}
-        </span>
-      )}
+      {item.kind === "video" && <VideoBadge durationS={item.durationS} />}
       {selected !== undefined && (
         <span
           aria-hidden
@@ -64,10 +63,14 @@ export const GalleryTile = memo(function GalleryTile({
           {selected && <Check className="size-4" />}
         </span>
       )}
-      {item.status === "pending" && (
-        <span className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground">
-          <Clock aria-hidden className="size-3" />
-          Czeka na akceptację
+      {waiting && (
+        // Krótko, obok znacznika zaznaczenia i nad czasem filmu; pełny opis w etykiecie.
+        <span
+          aria-hidden
+          className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground"
+        >
+          <Clock className="size-3" />
+          Czeka
         </span>
       )}
     </button>

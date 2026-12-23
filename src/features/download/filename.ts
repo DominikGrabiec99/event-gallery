@@ -6,12 +6,12 @@ const AUTHOR_MAX_LENGTH = 24;
 /** `2028-06-17_21-14-05_ania_1a2b3c4d.jpg`; bez autora, gdy go nie pokazujemy. */
 export function downloadFilename(file: {
   id: string;
-  publishedAt: number;
+  addedAt: number;
   authorName: string | null;
   extension: string;
 }): string {
   const parts = [
-    formatFileTimestamp(file.publishedAt),
+    formatFileTimestamp(file.addedAt),
     toAsciiSlug(file.authorName ?? "", AUTHOR_MAX_LENGTH),
     file.id.slice(0, 8),
   ];

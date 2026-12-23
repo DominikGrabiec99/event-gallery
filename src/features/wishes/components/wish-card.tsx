@@ -1,25 +1,10 @@
 "use client";
 
-import { Clock, Film, Pencil, Play } from "lucide-react";
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/field-error";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Clock, Film, Play } from "lucide-react";
 import { formatDuration, formatTime } from "@/lib/format/date";
-import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { cn } from "@/lib/utils/cn";
 import type { GalleryItem } from "@/lib/validation/gallery";
-import { updateWishSchema, type WishItem } from "@/lib/validation/wishes";
-import { DeleteWishButton } from "./delete-wish-button";
+import type { WishItem } from "@/lib/validation/wishes";
 
 /** Miniatura załącznika; kliknięcie otwiera pełny podgląd. */
 function AttachmentThumb({
@@ -65,99 +50,28 @@ function AttachmentThumb({
   );
 }
 
-function EditWishDialog({
-  wish,
-  onSave,
-}: {
-  wish: WishItem;
-  onSave: (body: string) => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState(wish.body);
-  const { busy, error, setError, run } = useAsyncAction();
-
-  async function save() {
-    const parsed = updateWishSchema.shape.body.safeParse(body);
-    if (!parsed.success) {
-      setError(parsed.error.issues[0].message);
-      return;
-    }
-    if (await run(() => onSave(parsed.data))) setOpen(false);
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) {
-          setBody(wish.body);
-          setError(null);
-        }
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline">
-          <Pencil aria-hidden />
-          Edytuj
-        </Button>
-      </DialogTrigger>
-      <DialogContent showCloseButton={false} aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>Popraw wpis</DialogTitle>
-        </DialogHeader>
-        <Label htmlFor={`edit-${wish.id}`} className="sr-only">
-          Treść wpisu
-        </Label>
-        <Textarea
-          id={`edit-${wish.id}`}
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          rows={6}
-          className="text-base"
-        />
-        <FormError>{error}</FormError>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="outline" size="lg">
-              Anuluj
-            </Button>
-          </DialogClose>
-          <Button size="lg" onClick={save} disabled={busy}>
-            {busy ? "Zapisywanie…" : "Zapisz"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function WishCard({
   wish,
-  now,
   onOpenAttachment,
-  onEdit,
-  onDelete,
+  children,
+  className,
 }: {
   wish: WishItem;
-  now: number;
   onOpenAttachment: (attachment: GalleryItem) => void;
-  onEdit: (body: string) => Promise<void>;
-  onDelete: () => Promise<void>;
+  /** Akcje pod wpisem: edycja autora albo moderacja. */
+  children?: React.ReactNode;
+  className?: string;
 }) {
-  const canChange = wish.editableUntil !== null && now < wish.editableUntil;
-  const minutesLeft = canChange
-    ? Math.ceil((wish.editableUntil! - now) / 60_000)
-    : 0;
-
   return (
-    <article className="flex flex-col gap-3 rounded-lg bg-muted p-4">
+    <article
+      className={cn("flex flex-col gap-3 rounded-lg bg-muted p-4", className)}
+    >
       <header className="flex items-baseline justify-between gap-3">
         <h2 className="text-[15px] font-semibold break-words">
           {wish.guestName}
         </h2>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {formatTime(wish.publishedAt)}
+          {formatTime(wish.addedAt)}
           {wish.edited && " · edytowano"}
         </span>
       </header>
@@ -176,15 +90,7 @@ export function WishCard({
           Czeka na akceptację organizatora
         </p>
       )}
-      {canChange && (
-        <div className="flex flex-wrap items-center gap-2">
-          <EditWishDialog wish={wish} onSave={onEdit} />
-          <DeleteWishButton onDelete={onDelete} />
-          <span className="text-xs text-muted-foreground">
-            Twój wpis · zmiany jeszcze przez {minutesLeft} min
-          </span>
-        </div>
-      )}
+      {children}
     </article>
   );
 }

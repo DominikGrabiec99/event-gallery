@@ -2,7 +2,7 @@
 
 import { BookHeart, LoaderCircle, PenLine } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -13,14 +13,16 @@ import {
 } from "@/components/ui/empty";
 import { InlineLoadError, LoadError } from "@/components/ui/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MediaViewer } from "@/features/gallery/components/media-viewer";
+import { StatusNotice } from "@/components/ui/status-notice";
 import { useUploads } from "@/features/upload/upload-context";
 import { useNow } from "@/lib/hooks/use-now";
-import type { GalleryItem } from "@/lib/validation/gallery";
 import type { WishesPage } from "@/lib/validation/wishes";
+import { useViewedAttachment } from "../use-viewed-attachment";
 import { useWishes } from "../use-wishes";
+import { AttachmentViewer } from "./attachment-viewer";
 import { DraftWishCard } from "./draft-wish-card";
 import { WishCard } from "./wish-card";
+import { WishOwnerActions } from "./wish-owner-actions";
 
 export function WishesScreen({
   token,
@@ -35,7 +37,7 @@ export function WishesScreen({
   const { refresh } = wishes;
   const { items: uploads, uploadOpen } = useUploads();
   const now = useNow();
-  const [viewerItem, setViewerItem] = useState<GalleryItem | null>(null);
+  const attachment = useViewedAttachment(wishes.items);
 
   const publishedIds = new Set(wishes.items.map((wish) => wish.id));
   const drafts = uploads.filter(
@@ -113,11 +115,15 @@ export function WishesScreen({
             <li key={wish.id}>
               <WishCard
                 wish={wish}
-                now={now}
-                onOpenAttachment={setViewerItem}
-                onEdit={(body) => wishes.editWish(wish.id, body)}
-                onDelete={() => wishes.removeWish(wish.id)}
-              />
+                onOpenAttachment={() => attachment.open(wish.id)}
+              >
+                <WishOwnerActions
+                  wish={wish}
+                  now={now}
+                  onEdit={(body) => wishes.editWish(wish.id, body)}
+                  onDelete={() => wishes.removeWish(wish.id)}
+                />
+              </WishCard>
             </li>
           ))}
         </ul>
@@ -145,19 +151,17 @@ export function WishesScreen({
 
   return (
     <>
+      <StatusNotice>{attachment.notice}</StatusNotice>
       {content}
       {writeButton && (
         <div className="sticky bottom-0 -mx-6 mt-auto border-t bg-background px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {writeButton}
         </div>
       )}
-      {viewerItem && (
-        <MediaViewer
-          items={[viewerItem]}
-          index={0}
-          hasMore={false}
-          onNavigate={() => {}}
-          onClose={() => setViewerItem(null)}
+      {attachment.viewed && (
+        <AttachmentViewer
+          attachment={attachment.viewed}
+          onClose={attachment.close}
         />
       )}
     </>

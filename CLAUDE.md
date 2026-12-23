@@ -82,26 +82,26 @@ src/
     download/                # Web Share API, ZIP (client-zip)
     wishes/                  # księga gości: formularz, lista, edycja 15 min
     events/                  # tworzenie wydarzeń, tokeny, QR
-    admin/                   # moderacja, ustawienia, statystyki
+    admin/                   # moderacja, statystyki, koszt; Server Actions panelu (components/: widoki)
   lib/
-    db/                      # schema.ts, client.ts, queries/ (zapytania współdzielone przez kilka obszarów)
+    db/                      # schema.ts, client.ts, queries/ (współdzielone zapytania; content.ts: usuwanie treści i podbijanie content_revision)
     storage/                 # StorageAdapter, LocalStorageAdapter, (Faza 8: R2), klucze obiektów
     cloudflare/              # getEnv() — jedyny dostęp do bindingów
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
-    hooks/                   # wspólne hooki (usePolledFeed, useNow, useAsyncAction, useBeforeUnloadWarning)
+    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning)
     async/                   # retryWithBackoff, chunk, mapLimit
     browser/                 # triggerDownload
     format/                  # bajty, daty, slug, odmiana liczebników
   components/guest/          # wspólne komponenty ekranów gościa (GuestNameField)
-  components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error)
+  components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error, confirm-dialog, status-notice)
   styles/tokens.css
 drizzle/                     # migracje
 tests/
   unit/                      # Vitest (*.test.ts)
   e2e/                       # Playwright (*.spec.ts)
-  helpers/                   # wspólne fabryki i atrapy (np. MemoryBucket)
+  helpers/                   # wspólne fabryki i atrapy (MemoryBucket, db.ts: D1 w pamięci)
 ```
 
 ## Zasady kodu
@@ -117,6 +117,7 @@ tests/
 - W produkcji pliki nie przechodzą przez Workera: upload i download idą bezpośrednio do/z R2 przez presigned URL (lokalnie obsługuje to `LocalStorageAdapter`).
 - Klucze R2: `events/<eventId>/originals/<mediaId>.<ext>` i `events/<eventId>/thumbs/<mediaId>.jpg`.
 - Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
+- Każda zmiana, przez którą treść znika lub zmienia się u gości (ukrycie, usunięcie, edycja), podbija `events.content_revision` w tym samym `db.batch`; inaczej otwarte galerie jej nie zauważą.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

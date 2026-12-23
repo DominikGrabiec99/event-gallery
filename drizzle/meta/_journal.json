@@ -29,6 +29,13 @@
       "when": 1797975683590,
       "tag": "0003_create_wishes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797983244024,
+      "tag": "0004_events_content_revision",
+      "breakpoints": true
     }
   ]
 }

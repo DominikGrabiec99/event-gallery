@@ -10,7 +10,7 @@ export function downloadFile(
     url: `/files/${id}`,
     mime: "image/jpeg",
     sizeBytes: 3,
-    publishedAt: Date.UTC(2028, 5, 17, 19, 0, 0),
+    addedAt: Date.UTC(2028, 5, 17, 19, 0, 0),
     ...overrides,
   };
 }

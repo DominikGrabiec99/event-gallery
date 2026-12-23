@@ -8,7 +8,7 @@ import { idSchema } from "./common";
  */
 export const FEED_PAGE_SIZE = 60;
 
-const cursorSchema = z
+export const cursorSchema = z
   .string()
   .regex(/^\d+_[^_]+$/)
   .transform((value) => {
@@ -31,6 +31,8 @@ export type FeedItemBase = { id: string; publishedAt: number };
 export type FeedPage<T extends FeedItemBase> = {
   items: T[];
   nextCursor: string | null;
+  /** `events.content_revision` z chwili odczytu. */
+  revision: number;
 };
 
 export function encodeCursor(item: FeedItemBase): string {

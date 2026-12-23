@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatEventDate, formatTime } from "@/lib/format/date";
+import {
+  formatDuration,
+  formatEventDate,
+  formatTime,
+  formatWarsawInput,
+  parseWarsawInput,
+} from "@/lib/format/date";
 
 describe("formatEventDate", () => {
   it("formatuje datę po polsku, niezależnie od strefy czasowej", () => {
@@ -23,5 +29,41 @@ describe("formatDuration", () => {
     [125, "2:05"],
   ])("%d s → %s", (seconds, text) => {
     expect(formatDuration(seconds)).toBe(text);
+  });
+});
+
+describe("czas warszawski w polu datetime-local", () => {
+  it.each([
+    ["2028-06-17T21:00", "2028-06-17T19:00:00.000Z"],
+    ["2028-01-17T21:00", "2028-01-17T20:00:00.000Z"],
+    // Wiosenna zmiana czasu (26.03.2028): 02:30 nie istnieje → 03:30.
+    ["2028-03-26T01:59", "2028-03-26T00:59:00.000Z"],
+    ["2028-03-26T02:30", "2028-03-26T01:30:00.000Z"],
+    ["2028-03-26T03:00", "2028-03-26T01:00:00.000Z"],
+    // Jesienna (29.10.2028): 02:30 występuje dwa razy → pierwsze.
+    ["2028-10-29T02:30", "2028-10-29T00:30:00.000Z"],
+    ["2028-10-29T03:30", "2028-10-29T02:30:00.000Z"],
+  ])("%s → %s", (local, utc) => {
+    expect(new Date(parseWarsawInput(local)).toISOString()).toBe(utc);
+  });
+
+  it("działa w obie strony", () => {
+    const value = "2028-06-17T00:05";
+    expect(formatWarsawInput(parseWarsawInput(value))).toBe(value);
+  });
+});
+
+describe("niepełny rok w polu datetime-local", () => {
+  it.each([
+    "0002-06-17T21:00",
+    "0020-06-17T21:00",
+    "0202-06-17T21:00",
+    "1999-12-31T23:00",
+    "2101-01-01T00:00",
+    "20280-01-01T00:00",
+    "2028-13-01T10:00",
+    "",
+  ])("%j → NaN", (value) => {
+    expect(parseWarsawInput(value)).toBeNaN();
   });
 });
