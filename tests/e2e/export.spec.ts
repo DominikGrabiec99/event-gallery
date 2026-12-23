@@ -221,8 +221,10 @@ test("zapis strumieniem do pliku i anulowanie", async ({ page }, testInfo) => {
     .click();
   await expect(packCard(page, "Paczka 1")).toContainText("Nie pobrana");
   await expect(page.getByText(CLOSE_WARNING)).toHaveCount(0);
-  // Przerwany zapis nie zostawia danych.
-  for (const file of await savedFiles(page)) expect(file.bytes).toEqual([]);
+  // Przerwany zapis nie zostawia danych (plik tymczasowy znika chwilę po anulowaniu).
+  await expect(async () => {
+    for (const file of await savedFiles(page)) expect(file.bytes).toEqual([]);
+  }).toPass({ timeout: 10_000 });
 
   await page.unroute(files);
   await page.getByRole("button", { name: "Pobierz paczkę 1" }).click();
