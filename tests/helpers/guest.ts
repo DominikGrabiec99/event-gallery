@@ -93,9 +93,11 @@ export async function writeWish(page: Page, guestLink: string, body: string) {
     .setInputFiles(fixture("photo.jpg"));
   await page.getByRole("button", { name: "Dodaj wpis" }).click();
   await expect(page).toHaveURL(/\/wishes$/);
-  await expect(page.getByRole("button", { name: "Pokaż zdjęcie" })).toBeVisible(
-    { timeout: 30_000 },
-  );
+  await expect(
+    wishCards(page)
+      .filter({ hasText: body })
+      .getByRole("button", { name: "Pokaż zdjęcie" }),
+  ).toBeVisible({ timeout: 30_000 });
 }
 
 /** Z ekranu wysyłania do nowego wpisu linkami, więc kolejka zostaje w pamięci. */
