@@ -3,6 +3,7 @@
 import { ImagePlus } from "lucide-react";
 import { useId } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { useEarlyInput } from "@/lib/hooks/use-early-input";
 import { cn } from "@/lib/utils/cn";
 import { useUploads } from "../upload-context";
 
@@ -24,22 +25,25 @@ export function FilePickerButton({
   const id = useId();
   const { addFiles } = useUploads();
 
+  function pick(element: HTMLInputElement) {
+    if (element.files?.length) {
+      addFiles(element.files);
+      onPicked?.();
+    }
+    element.value = "";
+  }
+  const input = useEarlyInput<HTMLInputElement>(pick);
+
   return (
     <>
       <input
         id={id}
+        ref={input}
         type="file"
         accept="image/*,video/*"
         multiple
         className="peer sr-only"
-        onChange={(event) => {
-          const files = event.target.files;
-          if (files?.length) {
-            addFiles(files);
-            onPicked?.();
-          }
-          event.target.value = "";
-        }}
+        onChange={(event) => pick(event.target)}
       />
       <label
         htmlFor={id}

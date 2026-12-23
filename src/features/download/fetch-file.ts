@@ -20,6 +20,29 @@ function isRetryable(error: unknown): boolean {
   return !(error instanceof FileFetchError) || isRetryableStatus(error.status);
 }
 
+/** Serwer odpowiedział, ale treść ma inny rozmiar niż zapisany plik. */
+export class FileSizeError extends Error {
+  constructor(received: number, expected: number) {
+    super(`Zły rozmiar pliku: ${received} zamiast ${expected}.`);
+    this.name = "FileSizeError";
+  }
+}
+
+/**
+ * Cały plik w pamięci. Inny rozmiar niż zapisany (ucięta albo pusta odpowiedź,
+ * strona HTML z kodem 200) to błąd, który `fetchFile` ponawia.
+ */
+export async function readWholeFile(
+  response: Response,
+  sizeBytes: number,
+): Promise<Blob> {
+  const blob = await response.blob();
+  if (blob.size !== sizeBytes) {
+    throw new FileSizeError(blob.size, sizeBytes);
+  }
+  return blob;
+}
+
 /** Jedna próba: odpowiedź, której treść pilnuje strażnik braku postępu. */
 async function openResponse(
   url: string,

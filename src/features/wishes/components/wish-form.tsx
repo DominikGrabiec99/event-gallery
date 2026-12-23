@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useUploads } from "@/features/upload/upload-context";
 import { ApiClientError, errorMessage } from "@/lib/api/client";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
+import { useClientValue } from "@/lib/hooks/use-client-value";
+import { useEarlyInput } from "@/lib/hooks/use-early-input";
 import { cn } from "@/lib/utils/cn";
 import { describeUploadLimits } from "@/lib/validation/limits";
 import { checkMediaFile, mediaKind, resolveMime } from "@/lib/validation/media";
@@ -92,6 +94,12 @@ export function WishForm({
   const [pending, setPending] = useState(false);
   const [checking, setChecking] = useState(false);
   const bodyLength = body.trim().length;
+  // Do wczytania skryptów „Dodaj wpis” przeładowałoby stronę i skasowało treść.
+  const hydrated = useClientValue(() => true, false);
+  const bodyInput = useEarlyInput<HTMLTextAreaElement>((element) =>
+    setBody(element.value),
+  );
+  const fileInput = useEarlyInput<HTMLInputElement>(takeFile);
 
   // Licznik i opis limitów mają być świeże od wejścia na formularz.
   useEffect(() => {
@@ -118,6 +126,11 @@ export function WishForm({
       attachment: problem ? [problem.message] : undefined,
     }));
     setFile(problem ? null : picked);
+  }
+
+  function takeFile(element: HTMLInputElement) {
+    void pickFile(element.files?.[0]);
+    element.value = "";
   }
 
   async function submit(event: React.FormEvent) {
@@ -194,6 +207,7 @@ export function WishForm({
         </div>
         <Textarea
           id="wish-body"
+          ref={bodyInput}
           value={body}
           onChange={(event) => setBody(event.target.value)}
           placeholder="Napisz kilka słów…"
@@ -218,14 +232,12 @@ export function WishForm({
           <>
             <input
               id={fileInputId}
+              ref={fileInput}
               type="file"
               accept="image/*,video/*"
               className="peer sr-only"
               disabled={checking}
-              onChange={(event) => {
-                void pickFile(event.target.files?.[0]);
-                event.target.value = "";
-              }}
+              onChange={(event) => takeFile(event.target)}
             />
             <label
               htmlFor={fileInputId}
@@ -244,7 +256,11 @@ export function WishForm({
 
       <div className="mt-auto flex flex-col gap-2 pt-2">
         <FormError>{formError}</FormError>
-        <Button type="submit" size="lg" disabled={pending || checking}>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={!hydrated || pending || checking}
+        >
           {pending ? "Zapisywanie…" : "Dodaj wpis"}
         </Button>
         <p className="text-center text-xs text-muted-foreground">

@@ -1,6 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
+import {
+  createGallery,
+  downloadZip,
+  onlyOn,
+  removeSavePicker,
+} from "../helpers/download";
 import {
   finishUpload,
   fixture,
@@ -8,17 +14,12 @@ import {
   tiles,
   uploadAsGuest,
 } from "../helpers/guest";
-import { listZipEntries } from "../helpers/zip";
 
-const THREE_FILES = ["photo.jpg", "portrait.png", "clip.mp4"];
 const NAME_PATTERN =
   /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_ania_[0-9a-f]{8}\.(jpg|png|mp4)$/;
 
 type SharedFile = { name: string; type: string };
 type ShareWindow = Window & { __shared?: SharedFile[][] };
-
-const onlyOn = (testInfo: TestInfo, project: "desktop" | "pixel") =>
-  test.skip(testInfo.project.name !== project, `Tylko ${project}`);
 
 /** Udaje arkusz udostępniania; `abortFirst` = gość zamyka go za pierwszym razem. */
 async function stubWebShare(page: Page, { abortFirst = false } = {}) {
@@ -56,28 +57,8 @@ async function removeWebShare(page: Page) {
   });
 }
 
-/** Bez okna „Zapisz jako” — ZIP pobiera się jak zwykły plik. */
-async function removeSavePicker(page: Page) {
-  await page.addInitScript(() => {
-    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
-  });
-}
-
 const shared = (page: Page) =>
   page.evaluate(() => (window as ShareWindow).__shared ?? []);
-
-async function createGallery(
-  page: Page,
-  testInfo: TestInfo,
-  name: string,
-  files = THREE_FILES,
-) {
-  const guestLink = await createEventViaForm(page, {
-    name: uniqueEventName(testInfo, name),
-  });
-  if (files.length) await uploadAsGuest(page, guestLink, files, "Ania");
-  return guestLink;
-}
 
 async function selectAll(page: Page, guestLink: string, count: number) {
   await page.goto(`${guestLink}/gallery`);
@@ -117,17 +98,6 @@ test("tryb zaznaczania: licznik, zaznacz wszystkie i wyjście", async ({
   await expect(download).toHaveCount(0);
   await expect(tiles(page).first()).not.toHaveAttribute("aria-pressed");
 });
-
-async function downloadZip(page: Page, button: string) {
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: button }).click(),
-  ]);
-  return {
-    name: download.suggestedFilename(),
-    entries: listZipEntries(await readFile(await download.path())),
-  };
-}
 
 test("komputer pobiera zaznaczone pliki jako ZIP", async ({
   page,

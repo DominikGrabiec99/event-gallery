@@ -209,6 +209,9 @@ Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każ
 | DELETE         | `/media/:id`                | usuwa wiersz i oba obiekty z R2             |
 | GET            | `/events/:id/wishes?status` | wpisy do moderacji                          |
 | PATCH / DELETE | `/wishes/:id`               | ukryj / pokaż / usuń (z załącznikiem)       |
+| GET            | `/events/:id/export/files`  | `?unpublished=1&cursor=` → id i rozmiary    |
+| POST           | `/events/:id/export/links`  | `{ mediaIds ≤100, includeUnpublished }`     |
+| GET            | `/events/:id/export/wishes` | `?unpublished=1` → `wpisy.txt`              |
 | GET            | `/events/:id/guestbook.pdf` | eksport księgi (patrz Faza 6c)              |
 | GET            | `/events/:id/usage`         | suma bajtów, liczby, szacowany koszt        |
 
@@ -354,11 +357,20 @@ Lokalnie: plik 500 MB przechodzi na `next dev` i na workerze; endpoint `/api/dev
 
 ### Faza 6b — Eksport całego wydarzenia (ZIP w przeglądarce)
 
-Decyzja: wariant (b), ZIP strumieniowany w przeglądarce partiami.
+Decyzja: wariant (b), ZIP strumieniowany w przeglądarce partiami. Kod: `src/features/export`, strona `/admin/events/[id]/export`.
 
-- [ ] Przycisk „Pobierz całe wydarzenie” pokazuje listę paczek
-- [ ] Załączniki wpisów w paczce ZIP w osobnym folderze `ksiega-gosci/`
-      **Gotowe gdy:** paczki całego wydarzenia pobierają się na komputerze.
+- [x] Zakładka „Eksport”: liczba plików, rozmiar i lista paczek; jedna paczka naraz, anulowanie i ponowienie
+- [x] Foldery w ZIP: widoczne w głównym, `oczekujace/`, `ukryte/`; załączniki wpisów w `ksiega-gosci/` (o folderze decyduje status wpisu). Domyślnie tylko widoczne, opcja „Dołącz ukryte i oczekujące”
+- [x] `ksiega-gosci/wpisy.txt` w paczce nr 1 i osobne pobranie samych wpisów (działa też na telefonie)
+- [x] Pobrane paczki pamiętane w `localStorage`; nieudane pliki tworzą paczkę „brakujące”
+
+**Gotowe gdy:** paczki całego wydarzenia pobierają się na komputerze. ✅ Testy e2e (`tests/e2e/export.spec.ts`).
+
+Jak to działa: rozmiar paczki to `zipPackMb` wydarzenia, a bez okna „Zapisz jako” (Safari, Firefox) najwyżej 500 MB, bo cała paczka siedzi w pamięci. Każdy plik jest najpierw pobierany w całości, więc zerwane połączenie ponawia plik zamiast psuć archiwum. Linki są brane po 20 tuż przed użyciem i odnawiane po 30 min albo po 403. Plik o innym rozmiarze niż zapisany (ucięty, pusty, strona HTML) jest ponawiany, a potem trafia do brakujących; po trzech kolejnych błędach połączenia paczka jest przerywana. Zły rozmiar nie liczy się jako błąd połączenia. Po nieudanej próbie można „Pominąć nieudane i pobrać resztę”; plik, który nie udał się także jako brakujący, trafia na listę „Nie da się pobrać” (nazwa i autor) zamiast do kolejnej paczki.
+
+Komplet jest ogłaszany dopiero po ponownym wczytaniu listy i tylko przy aktualnym spisie wpisów: `/export/files` zwraca skrót treści `wpisy.txt`, a przeglądarka pamięta skróty pobranych spisów. Ponowne pobranie paczki nie zawęża zakresu i mówi wprost, gdy nowe archiwum ma mniej plików. Druga karta widzi pobrane paczki.
+
+Ograniczenia: bez okna zapisu przeglądarka nie potwierdza zapisu (status „Przekazano do pobrania”). Pamięć pobranych paczek dotyczy tylko tej przeglądarki. Przejście na inną stronę panelu przerywa pobieranie. Po anulowaniu w wybranym miejscu może zostać pusty plik.
 
 ### Faza 6c — Księga do druku
 
@@ -382,10 +394,13 @@ Decyzja: wariant (b), ZIP strumieniowany w przeglądarce partiami.
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
 - [ ] Odświeżanie linków do plików w galerii po wygaśnięciu presigned URL (1 h) — np. ponowne pobranie strony przy błędzie ładowania obrazka
 - [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter
-- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share i ZIP), z odsłoniętym `Content-Length`
+- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share, ZIP i eksporcie w panelu), z odsłoniętym `Content-Length`
+- [ ] CORS dla eksportu z panelu: `fetch` z domeny aplikacji do presigned GET w R2 (bez ciasteczek); sprawdzić na prawdziwym buckecie paczkę z kilkuset plików i link starszy niż 1 h (R2 musi odpowiedzieć 403 z nagłówkami CORS, inaczej przeglądarka widzi błąd sieci zamiast 403)
+- [ ] Wygaśnięcie sesji Cloudflare Access w trakcie eksportu: `fetch` do `/api/admin/*` dostaje przekierowanie na logowanie w innej domenie, więc dziś wygląda to jak brak sieci (nieudane pliki, „Spróbuj ponownie”). Wykryć to (`redirect: "manual"` → `opaqueredirect`) i pokazać „Sesja wygasła, odśwież stronę i zaloguj się”; pobrane paczki przetrwają odświeżenie. Ustawić długość sesji Access na co najmniej czas eksportu
 - [ ] Presigned GET z `response-content-disposition` (nazwa pliku z `createDownloadUrl`)
 - [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)
 - [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową
+- [ ] Sprawdzić limit zapytań D1 na jedno żądanie na docelowym planie przy dużym wydarzeniu (np. 3000 wpisów i plików): spis wpisów w eksporcie to jedno zapytanie, ale operacje dzielone na porcje po 80 id (`chunkIds`: moderacja i usuwanie zbiorcze, załączniki list) robią ich tym więcej, im więcej rekordów
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
 - [ ] Skrót IP do limitu wysyłek (`media.uploader_hash`) i do limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
 - [ ] Zmierzyć czas CPU sprawdzenia hasła (PBKDF2) na docelowym planie Workers — darmowy plan ma mały limit CPU

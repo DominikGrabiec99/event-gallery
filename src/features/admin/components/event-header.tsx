@@ -11,6 +11,7 @@ const SECTIONS = [
   { id: "moderation", label: "Moderacja", path: "/moderation" },
   { id: "share", label: "Udostępnij", path: "/share" },
   { id: "settings", label: "Ustawienia", path: "/settings" },
+  { id: "export", label: "Eksport", path: "/export" },
 ] as const;
 
 /** Wspólna góra stron wydarzenia: nazwa, status i nawigacja. */
@@ -41,6 +42,8 @@ export async function EventHeader({
             key={section.id}
             asChild
             variant={section.id === current ? "default" : "outline"}
+            // Nieparzysta ostatnia pozycja zajmuje na telefonie cały wiersz.
+            className="max-sm:last:odd:col-span-2"
           >
             <Link
               href={`/admin/events/${event.id}${section.path}`}

@@ -6,12 +6,14 @@ export function CheckboxField({
   hint,
   checked,
   onChange,
+  disabled,
 }: {
   name: string;
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   const hintId = useId();
   return (
@@ -21,6 +23,7 @@ export function CheckboxField({
           type="checkbox"
           name={name}
           checked={checked}
+          disabled={disabled}
           onChange={(event) => onChange(event.target.checked)}
           aria-describedby={hint ? hintId : undefined}
           className="size-5 shrink-0 accent-primary"

@@ -91,6 +91,12 @@ export async function attachmentsFor(
         )),
     );
   }
+  return latestPerWish(records);
+}
+
+export function latestPerWish(
+  records: readonly MediaRecord[],
+): Map<string, MediaRecord> {
   const byWish = new Map<string, MediaRecord>();
   for (const record of records) {
     const current = byWish.get(record.wishId!);
