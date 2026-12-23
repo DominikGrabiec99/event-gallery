@@ -9,11 +9,15 @@ import {
   createEventSchema,
   eventSettingsSchema,
 } from "@/lib/validation/events";
+import { setPasswordSchema } from "@/lib/validation/password";
+import type { ActionResult } from "@/features/admin/moderation";
+import { hashPassword } from "./password";
 import { z } from "zod";
 import {
   activateEvent,
   createEvent,
   rotateEventToken,
+  setEventPassword,
   updateEventSettings,
 } from "./queries";
 
@@ -89,4 +93,58 @@ export async function updateSettingsAction(
   }
   revalidatePath("/admin", "layout");
   return { saved: true };
+}
+
+export type PasswordState = {
+  fieldErrors?: { password?: string[] };
+  formError?: string;
+  saved?: boolean;
+};
+
+const EVENT_GONE = "To wydarzenie już nie istnieje.";
+
+/** Zapis hasła albo jego usunięcie (null). Błędów nie logujemy z danymi: zawierają skrót. */
+async function storePassword(
+  id: string,
+  password: string | null,
+): Promise<ActionResult> {
+  try {
+    const found = await setEventPassword(
+      getDb(),
+      id,
+      password === null ? null : await hashPassword(password),
+    );
+    if (!found) return { ok: false, message: EVENT_GONE };
+  } catch {
+    console.error("setEventPassword failed");
+    return {
+      ok: false,
+      message: "Nie udało się zapisać hasła. Spróbuj ponownie.",
+    };
+  }
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/**
+ * Przyjmuje wyłącznie FormData: `next dev` wypisuje argumenty akcji w konsoli,
+ * a FormData w tym wydruku nie pokazuje pól.
+ */
+export async function setPasswordAction(
+  formData: FormData,
+): Promise<PasswordState> {
+  await requireAdmin();
+  const parsed = setPasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  }
+  const result = await storePassword(parsed.data.id, parsed.data.password);
+  return result.ok ? { saved: true } : { formError: result.message };
+}
+
+export async function removePasswordAction(
+  eventId: string,
+): Promise<ActionResult> {
+  await requireAdmin();
+  return storePassword(idSchema.parse(eventId), null);
 }

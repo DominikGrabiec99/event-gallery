@@ -118,6 +118,7 @@ tests/
 - Klucze R2: `events/<eventId>/originals/<mediaId>.<ext>` i `events/<eventId>/thumbs/<mediaId>.jpg`.
 - Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
 - Każda zmiana, przez którą treść znika lub zmienia się u gości (ukrycie, usunięcie, edycja), podbija `events.content_revision` w tym samym `db.batch`; inaczej otwarte galerie jej nie zauważą.
+- Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent`, nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

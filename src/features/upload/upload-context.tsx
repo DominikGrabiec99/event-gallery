@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useRouter } from "next/navigation";
 import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
 import { checkMediaFile, resolveMime } from "@/lib/validation/media";
 import { isPending, UploadQueue, type UploadItem } from "./queue";
@@ -20,6 +21,10 @@ type UploadsValue = {
   addFiles(files: Iterable<File>, options?: { wishId?: string }): void;
   retry(id: string): void;
   remove(id: string): void;
+  /** Po podaniu hasła (albo „Ponów”): wznawia pliki czekające na hasło. */
+  unlock(): void;
+  /** Jak `unlock`, ale nic nie robi, gdy kolejka nie czeka na hasło. */
+  resume(): void;
 };
 
 const UploadsContext = createContext<UploadsValue | null>(null);
@@ -58,6 +63,15 @@ export function UploadProvider({
     () => EMPTY,
   );
   const hasPending = items.some(isPending);
+  const waitsForPassword = items.some((item) => item.status === "locked");
+  const router = useRouter();
+  const unlock = useCallback(() => queue.unlock(), [queue]);
+  const resume = useCallback(() => queue.resume(), [queue]);
+
+  // Serwer odpowiedział 401: odświeżamy widok, żeby pokazał ekran hasła.
+  useEffect(() => {
+    if (waitsForPassword) router.refresh();
+  }, [waitsForPassword, router]);
 
   useEffect(() => {
     const online = () => queue.setOnline(true);
@@ -99,6 +113,8 @@ export function UploadProvider({
       items,
       uploadOpen,
       addFiles,
+      unlock,
+      resume,
       retry: (id) => queue.retry(id),
       remove: (id) => {
         const thumbUrl = queue
@@ -108,7 +124,7 @@ export function UploadProvider({
         if (thumbUrl) URL.revokeObjectURL(thumbUrl);
       },
     }),
-    [items, uploadOpen, addFiles, queue],
+    [items, uploadOpen, addFiles, unlock, resume, queue],
   );
 
   return (

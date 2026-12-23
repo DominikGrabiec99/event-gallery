@@ -1,16 +1,15 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useClientValue } from "@/lib/hooks/use-client-value";
 import {
   GUEST_NAME_MAX_LENGTH,
   getGuestName,
   setGuestName,
 } from "@/lib/guest/identity";
-
-const noopSubscribe = () => () => {};
 
 /**
  * Imię gościa zapisywane od razu w przeglądarce (wspólne dla wysyłki i księgi gości).
@@ -26,11 +25,7 @@ export function GuestNameField({
   errors?: string[];
 }) {
   // Zapisane imię czytamy dopiero w przeglądarce (na serwerze: pusty napis).
-  const storedName = useSyncExternalStore(
-    noopSubscribe,
-    getGuestName,
-    () => "",
-  );
+  const storedName = useClientValue(getGuestName, "");
   const [editedName, setEditedName] = useState<string | null>(null);
 
   return (

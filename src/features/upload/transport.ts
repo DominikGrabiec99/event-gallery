@@ -59,7 +59,7 @@ class UploadApiError extends UploadError {
     retryable: boolean,
     readonly code?: string,
   ) {
-    super(message, retryable);
+    super(message, retryable, code === "PASSWORD_REQUIRED");
   }
 }
 

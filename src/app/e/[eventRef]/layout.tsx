@@ -10,14 +10,16 @@ export default async function GuestEventLayout({
   params,
 }: LayoutProps<"/e/[eventRef]">) {
   const { eventRef } = await params;
-  const event = await loadGuestEvent(eventRef);
-  if (!event) return <InvalidLinkView />;
+  const access = await loadGuestEvent(eventRef);
+  if (access.status === "missing") return <InvalidLinkView />;
 
+  // Kolejka zostaje zamontowana także przy blokadzie hasłem, żeby włączenie
+  // hasła w trakcie imprezy nie skasowało wybranych plików.
   return (
     <UploadProvider
-      token={event.token}
-      maxVideoSeconds={event.maxVideoSeconds}
-      uploadOpen={isUploadOpen(event)}
+      token={access.event.token}
+      maxVideoSeconds={access.event.maxVideoSeconds}
+      uploadOpen={access.status === "open" && isUploadOpen(access.event)}
     >
       {children}
     </UploadProvider>

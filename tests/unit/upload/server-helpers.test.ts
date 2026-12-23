@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { isUploadOpen } from "@/features/events/guest";
-import { clientIp, hashUploader } from "@/features/upload/server";
+import { clientIp, hashNetwork } from "@/lib/api/network";
 import type { EventRecord } from "@/lib/db/schema";
 import { originalKey, thumbKey } from "@/lib/storage/keys";
 
-describe("hashUploader", () => {
+describe("hashNetwork", () => {
   it("daje stały skrót SHA-256 bez ujawniania IP, różny dla wydarzeń", async () => {
-    const a = await hashUploader("203.0.113.7", "event-1");
+    const a = await hashNetwork("203.0.113.7", "event-1");
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(a).not.toContain("203");
-    expect(await hashUploader("203.0.113.7", "event-1")).toBe(a);
-    expect(await hashUploader("203.0.113.7", "event-2")).not.toBe(a);
+    expect(await hashNetwork("203.0.113.7", "event-1")).toBe(a);
+    expect(await hashNetwork("203.0.113.7", "event-2")).not.toBe(a);
   });
 });
 

@@ -1,33 +1,14 @@
-import {
-  expect,
-  test,
-  type Browser,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
-import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
+import { expect, test, type Page } from "@playwright/test";
+import { createPanelEvent } from "../helpers/admin-events";
 import {
   finishUpload,
-  fixture,
+  openGuest,
   registerUpload,
   tiles,
   uploadAsGuest,
+  wishCards,
+  writeWish,
 } from "../helpers/guest";
-
-/** Tworzy wydarzenie i zwraca link gościa oraz adres panelu. */
-async function createPanelEvent(page: Page, testInfo: TestInfo, base: string) {
-  const name = uniqueEventName(testInfo, base);
-  const guestLink = await createEventViaForm(page, { name });
-  const panel = new URL(page.url()).pathname.replace(/\/share$/, "");
-  return { name, guestLink, panel };
-}
-
-async function openGuest(browser: Browser, testInfo: TestInfo, url: string) {
-  const context = await browser.newContext({ ...testInfo.project.use });
-  const page = await context.newPage();
-  await page.goto(url);
-  return page;
-}
 
 async function openModeration(page: Page, panel: string, query = "") {
   await page.goto(`${panel}/moderation${query}`);
@@ -62,23 +43,6 @@ async function moderateFirstApprove(page: Page) {
     .getByRole("dialog")
     .getByRole("button", { name: "Zatwierdź" })
     .click();
-}
-
-const wishCards = (page: Page) => page.getByRole("article");
-
-async function writeWish(page: Page, guestLink: string, body: string) {
-  await page.goto(`${guestLink}/wishes/new`);
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Podpis").fill("Ania");
-  await page.getByLabel("Życzenia").fill(body);
-  await page
-    .getByLabel("Dodaj zdjęcie lub film")
-    .setInputFiles(fixture("photo.jpg"));
-  await page.getByRole("button", { name: "Dodaj wpis" }).click();
-  await expect(page).toHaveURL(/\/wishes$/);
-  await expect(page.getByRole("button", { name: "Pokaż zdjęcie" })).toBeVisible(
-    { timeout: 30_000 },
-  );
 }
 
 test("ukryty i usunięty plik znika u gościa bez przeładowania", async ({

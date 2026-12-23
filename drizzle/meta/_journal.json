@@ -36,6 +36,13 @@
       "when": 1797983244024,
       "tag": "0004_events_content_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798015572370,
+      "tag": "0005_create_password_attempts",
+      "breakpoints": true
     }
   ]
 }

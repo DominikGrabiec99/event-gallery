@@ -35,28 +35,6 @@ export async function getUploadEvent(
   return event;
 }
 
-/** SHA-256 z IP i id wydarzenia — do limitu wysyłek bez zapisywania adresu IP. */
-export async function hashUploader(
-  ip: string,
-  eventId: string,
-): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`${ip}:${eventId}`),
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-export function clientIp(request: Request): string {
-  return (
-    request.headers.get("cf-connecting-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
-  );
-}
-
 async function countRecentUploads(
   db: Db,
   condition: ReturnType<typeof eq>,

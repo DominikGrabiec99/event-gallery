@@ -1,10 +1,6 @@
 import type { NextRequest } from "next/server";
-import {
-  clientIp,
-  createUpload,
-  getUploadEvent,
-  hashUploader,
-} from "@/features/upload/server";
+import { createUpload, getUploadEvent } from "@/features/upload/server";
+import { clientIp, hashNetwork } from "@/lib/api/network";
 import { parseJsonBody } from "@/lib/api/request";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
@@ -23,7 +19,7 @@ export async function POST(
   const input = await parseJsonBody(request, createUploadSchema);
   if (input instanceof Response) return input;
 
-  const uploaderHash = await hashUploader(clientIp(request), event.id);
+  const uploaderHash = await hashNetwork(clientIp(request), event.id);
   const result = await createUpload(
     db,
     getStorage(),

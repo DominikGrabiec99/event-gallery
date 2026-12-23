@@ -9,7 +9,7 @@ import { FieldError, FormError } from "@/components/ui/field-error";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useUploads } from "@/features/upload/upload-context";
-import { errorMessage } from "@/lib/api/client";
+import { ApiClientError, errorMessage } from "@/lib/api/client";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import { cn } from "@/lib/utils/cn";
 import { checkMediaFile, mediaKind, resolveMime } from "@/lib/validation/media";
@@ -18,7 +18,12 @@ import {
   WISH_BODY_MAX_LENGTH,
 } from "@/lib/validation/wishes";
 import { createWish } from "../api-client";
-import { rememberDraft } from "../drafts";
+import {
+  clearUnsentWish,
+  getUnsentWish,
+  keepUnsentWish,
+  rememberDraft,
+} from "../drafts";
 
 type FieldErrors = Partial<
   Record<"guestName" | "body" | "attachment", string[]>
@@ -81,11 +86,18 @@ export function WishForm({
   const router = useRouter();
   const { addFiles } = useUploads();
   const fileInputId = useId();
-  const [body, setBody] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [body, setBody] = useState(() => getUnsentWish(token).body);
+  const [file, setFile] = useState<File | null>(
+    () => getUnsentWish(token).file,
+  );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Zapis na bieżąco: ekran hasła może zastąpić formularz w każdej chwili.
+  useEffect(() => {
+    keepUnsentWish(token, { body, file });
+  }, [token, body, file]);
 
   function pickFile(picked: File | undefined) {
     if (!picked) return;
@@ -130,8 +142,13 @@ export function WishForm({
         });
         addFiles([file], { wishId });
       }
+      clearUnsentWish(token);
       router.push(listPath);
     } catch (error) {
+      // Włączono hasło: pokazujemy ekran hasła (wpis jest już zapamiętany).
+      if (error instanceof ApiClientError && error.status === 401) {
+        router.refresh();
+      }
       setFormError(errorMessage(error, "Nie udało się dodać wpisu."));
       setPending(false);
     }

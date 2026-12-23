@@ -22,7 +22,7 @@ Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem,
 - Akceptacja przed publikacją (opcjonalna per wydarzenie).
 - Usuwanie własnych plików przez gościa.
 - Paczka „całe wydarzenie” do pobrania.
-- Hasło do galerii (opcjonalne, poza tokenem).
+- Hasło wydarzenia (opcjonalne, poza tokenem): bez niego nie da się niczego zobaczyć ani dodać.
 
 ### Out of scope (na teraz)
 
@@ -104,7 +104,7 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | require_approval  | integer      | bool, domyślnie 0                                    |
 | show_author       | integer      | bool, domyślnie 1                                    |
 | max_video_seconds | integer      | domyślnie 60                                         |
-| password_hash     | text null    | opcjonalne hasło galerii                             |
+| password_hash     | text null    | opcjonalne hasło wydarzenia (PBKDF2), patrz Faza 5b  |
 | created_at        | integer      | unix ms                                              |
 | content_revision  | integer      | rośnie, gdy z list gości coś znika lub się zmienia   |
 
@@ -140,6 +140,15 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | created_at, updated_at | integer      |                                        |
 | published_at           | integer null | moment publikacji (kursor listy)       |
 
+### `password_attempts`
+
+| kolumna      | typ     | uwagi                                              |
+| ------------ | ------- | -------------------------------------------------- |
+| id           | text PK | uuid                                               |
+| event_id     | text FK | cascade; index (event_id, created_at)              |
+| network_hash | text    | SHA-256(IP + id); index (network_hash, created_at) |
+| created_at   | integer | unix ms; wpisy starsze niż 1 h są usuwane          |
+
 Załącznik jest wskazywany od strony `media`: kolumna `media.wish_id text null` (bez osobnego `wishes.media_id`). Wpis z załącznikiem powstaje jako `draft`, a publikuje się, gdy upload załącznika się zakończy (albo gość wybierze „Opublikuj bez załącznika”). Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze. W `events` dochodzi `guestbook_enabled integer` (domyślnie 1).
 
 Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran „Link nieaktualny”.
@@ -152,6 +161,7 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 
 | Metoda         | Ścieżka                   | Opis                                                                                                  |
 | -------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| POST           | `/access`                 | `{ password }` → 204 + ciasteczko dostępu (bez hasła w wydarzeniu: 204 bez ciasteczka)                |
 | GET            | `/`                       | dane wydarzenia do ekranu startowego (name, date, limity, uploadOpen)                                 |
 | POST           | `/uploads`                | `{ kind, mime, sizeBytes, durationS?, guestId, guestName? }` → `{ mediaId, originalUrl, thumbUrl }`   |
 | POST           | `/uploads/:id/complete`   | weryfikuje obiekt w R2 (HEAD), ustawia status                                                         |
@@ -162,6 +172,8 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 | POST           | `/wishes`                 | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
 | POST           | `/wishes/:id/publish`     | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
 | PATCH / DELETE | `/wishes/:id`             | tylko autor (`guestId`), do 15 min od utworzenia                                                      |
+
+Gdy wydarzenie ma hasło, wszystkie trasy poza `/access` wymagają ciasteczka dostępu (inaczej 401 `PASSWORD_REQUIRED`); wymusza to `getApiEvent`. `/access` odpowiada też: 401 `WRONG_PASSWORD` (`field: password`), 429 `RATE_LIMITED`, 404 `EVENT_NOT_FOUND`, 400 `VALIDATION_ERROR`.
 
 ### Admin
 
@@ -180,7 +192,7 @@ Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każ
 | GET            | `/events/:id/guestbook.pdf` | eksport księgi (patrz Faza 6)               |
 | GET            | `/events/:id/usage`         | suma bajtów, liczby, szacowany koszt        |
 
-Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`, `EDIT_WINDOW_CLOSED`, `EVENT_NOT_FOUND`, `UPLOAD_CLOSED`, `FILE_TOO_LARGE`, `VIDEO_TOO_LONG`, `UNSUPPORTED_TYPE`, `RATE_LIMITED`.
+Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`, `EDIT_WINDOW_CLOSED`, `EVENT_NOT_FOUND`, `UPLOAD_CLOSED`, `FILE_TOO_LARGE`, `VIDEO_TOO_LONG`, `UNSUPPORTED_TYPE`, `RATE_LIMITED`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`.
 
 ---
 
@@ -290,10 +302,20 @@ Uwaga: `allow_download = 0` wyłącza tylko ułatwione pobieranie (UI ukryte, en
 
 ### Faza 5b — Hasło wydarzenia
 
-- [ ] Ustawienie i usunięcie hasła w ustawieniach (`events.password_hash`)
-- [ ] Ekran hasła dla gościa i sprawdzanie dostępu w stronach oraz API
-- [ ] Limit prób wpisania hasła
-      **Gotowe gdy:** bez hasła nie da się zobaczyć ani dodać plików, także przez API.
+- [x] Ustawienie, zmiana i usunięcie hasła w ustawieniach (`events.password_hash`); przypomnienie na stronie udostępniania i karteczkach
+- [x] Ekran hasła dla gościa i sprawdzanie dostępu w stronach oraz API (`features/events/access.ts`)
+- [x] Limit nieudanych prób: 60 na 15 min na sieć i 500 na godzinę na wydarzenie
+- [x] Włączenie hasła w trakcie imprezy: otwarte listy pokazują ekran hasła, a kolejka wysyłek czeka na hasło
+
+**Gotowe gdy:** bez hasła nie da się zobaczyć ani dodać plików, także przez API. ✅ Testy e2e (`tests/e2e/event-password.spec.ts`) i test wszystkich tras (`tests/unit/events/guest-routes.test.ts`).
+
+Jak to działa: PBKDF2-SHA256, 100 000 iteracji (limit runtime Workers), format `pbkdf2-sha256$100000$<sól>$<skrót>`; hasło po normalizacji NFKC i przycięciu spacji, 6–100 znaków. Ciasteczko `eg_access_<eventId>` = `<exp>.<HMAC-SHA256>` (klucz: skrót hasła), HttpOnly, SameSite=Lax, 30 dni; zmiana hasła unieważnia stare.
+
+Znane ograniczenie: hasło nie chroni samych, wcześniej wydanych adresów plików (lokalnie `/api/dev-storage/*`, w produkcji presigned URL ważny do 1 h).
+
+Znane ograniczenie limitu prób: po 60 błędnych próbach z jednej sieci (np. Wi-Fi sali) przez 15 minut także dobre hasło jest tam odrzucane. Goście już wpuszczeni działają dalej.
+
+Stare próby nie są czyszczone w tle: wpisy starsze niż 1 h znikają dopiero przy następnej próbie wpisania hasła.
 
 ### Faza 6 — Eksport całego wydarzenia
 
@@ -323,7 +345,8 @@ Uwaga: `allow_download = 0` wyłącza tylko ułatwione pobieranie (UI ukryte, en
 - [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)
 - [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
-- [ ] Skrót IP do limitu wysyłek jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
+- [ ] Skrót IP do limitu wysyłek (`media.uploader_hash`) i do limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
+- [ ] Zmierzyć czas CPU sprawdzenia hasła (PBKDF2) na docelowym planie Workers — darmowy plan ma mały limit CPU
 - [ ] Domena, Cloudflare Access na `/admin*` i `/api/admin*`
 - [ ] Alert budżetowy, logi Workers
 - [ ] Pilot na mniejszym wydarzeniu, lista poprawek

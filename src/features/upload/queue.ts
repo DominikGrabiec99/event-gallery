@@ -10,6 +10,7 @@ export type UploadStatus =
   | "uploading"
   | "retrying"
   | "offline"
+  | "locked"
   | "done"
   | "failed"
   | "rejected";
@@ -28,11 +29,15 @@ export type UploadItem<T = unknown> = {
   attempts: number;
 };
 
-/** Błąd wysyłki; `retryable` = warto spróbować ponownie automatycznie. */
+/**
+ * Błąd wysyłki; `retryable` = warto spróbować ponownie automatycznie,
+ * `needsPassword` = plik czeka, aż gość poda hasło wydarzenia.
+ */
 export class UploadError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    readonly needsPassword = false,
   ) {
     super(message);
     this.name = "UploadError";
@@ -61,6 +66,7 @@ const PENDING: ReadonlySet<UploadStatus> = new Set([
   "uploading",
   "retrying",
   "offline",
+  "locked",
 ]);
 
 export function isPending(item: UploadItem): boolean {
@@ -75,6 +81,10 @@ export class UploadQueue<T> {
   private readonly listeners = new Set<() => void>();
   private readonly timers = new Map<string, () => void>();
   private nextId = 0;
+  /** Serwer czeka na hasło: nie wysyłamy nic do `unlock()`. */
+  private locked = false;
+  /** Rośnie przy `unlock()`; 401 z próby zaczętej wcześniej jest spóźnione. */
+  private unlockEpoch = 0;
   private readonly concurrency: number;
   private readonly backoffMs: readonly number[];
 
@@ -114,6 +124,19 @@ export class UploadQueue<T> {
     this.pump();
   }
 
+  /** Wraca do widoku z dostępem: działa tylko, gdy kolejka czeka na hasło. */
+  resume(): void {
+    if (this.locked) this.unlock();
+  }
+
+  /** Gość właśnie uzyskał dostęp: wstrzymane pliki wracają do kolejki. */
+  unlock(): void {
+    this.locked = false;
+    this.unlockEpoch++;
+    this.requeue("locked");
+    this.pump();
+  }
+
   retry(id: string): void {
     const item = this.find(id);
     if (item?.status !== "failed") return;
@@ -138,18 +161,20 @@ export class UploadQueue<T> {
   /** Wywoływane przez zdarzenia `online` / `offline` przeglądarki. */
   setOnline(online: boolean): void {
     if (!online) {
-      this.markWaitingForNetwork();
+      this.holdQueued("offline");
       return;
     }
-    for (const item of this.items) {
-      if (item.status === "offline") this.update(item.id, { status: "queued" });
-    }
+    this.requeue("offline");
     this.pump();
   }
 
   private pump(): void {
     if (!this.deps.isOnline()) {
-      this.markWaitingForNetwork();
+      this.holdQueued("offline");
+      return;
+    }
+    if (this.locked) {
+      this.holdQueued("locked");
       return;
     }
     let active = this.items.filter((item) => ACTIVE.has(item.status)).length;
@@ -161,9 +186,15 @@ export class UploadQueue<T> {
     }
   }
 
-  private markWaitingForNetwork(): void {
+  private holdQueued(status: "offline" | "locked"): void {
     for (const item of this.items) {
-      if (item.status === "queued") this.update(item.id, { status: "offline" });
+      if (item.status === "queued") this.update(item.id, { status });
+    }
+  }
+
+  private requeue(status: "offline" | "locked"): void {
+    for (const item of this.items) {
+      if (item.status === status) this.update(item.id, { status: "queued" });
     }
   }
 
@@ -171,6 +202,7 @@ export class UploadQueue<T> {
     this.update(id, { status: "preparing", progress: 0 });
     const item = this.find(id);
     if (!item) return;
+    const epoch = this.unlockEpoch;
     try {
       await this.deps.process(item, {
         onProgress: (progress) =>
@@ -182,12 +214,12 @@ export class UploadQueue<T> {
       });
       this.update(id, { status: "done", progress: 1 });
     } catch (error) {
-      this.handleFailure(id, error);
+      this.handleFailure(id, error, epoch);
     }
     this.pump();
   }
 
-  private handleFailure(id: string, error: unknown): void {
+  private handleFailure(id: string, error: unknown, epoch: number): void {
     const item = this.find(id);
     if (!item) return;
     const uploadError =
@@ -195,6 +227,14 @@ export class UploadQueue<T> {
         ? error
         : new UploadError(UPLOAD_FAILED_MESSAGE, true);
 
+    // Brak hasła nie zużywa prób i nie odrzuca pliku.
+    if (uploadError.needsPassword) {
+      // Spóźniona odpowiedź sprzed odblokowania: po prostu próbujemy jeszcze raz.
+      const late = epoch !== this.unlockEpoch;
+      if (!late) this.locked = true;
+      this.update(id, { status: late ? "queued" : "locked", progress: 0 });
+      return;
+    }
     if (!uploadError.retryable) {
       this.update(id, { status: "rejected", message: uploadError.message });
       return;
