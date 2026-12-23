@@ -2,7 +2,7 @@
 
 import { Film, ImagePlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { GuestNameField } from "@/components/guest/guest-name-field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError, FormError } from "@/components/ui/field-error";
@@ -10,20 +10,23 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useUploads } from "@/features/upload/upload-context";
 import { ApiClientError, errorMessage } from "@/lib/api/client";
+import { withTimeout } from "@/lib/async/timeout";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import { useClientValue } from "@/lib/hooks/use-client-value";
 import { useEarlyInput } from "@/lib/hooks/use-early-input";
 import { cn } from "@/lib/utils/cn";
+import { randomUuid } from "@/lib/utils/uuid";
 import { describeUploadLimits } from "@/lib/validation/limits";
 import { checkMediaFile, mediaKind, resolveMime } from "@/lib/validation/media";
 import { checkWishBody, createWishSchema } from "@/lib/validation/wishes";
 import { createWish } from "../api-client";
-import {
-  clearUnsentWish,
-  getUnsentWish,
-  keepUnsentWish,
-  rememberDraft,
-} from "../drafts";
+import { clearWishDraft, readWishDraft, saveWishDraft } from "../drafts";
+
+/** Tyle najwyżej czekamy na zapisany załącznik, zanim pozwolimy wysłać. */
+const RESTORE_MS = 2_000;
+const DESCRIBE_MS = 1_000;
+
+type Attachment = { uploadId: string; file: File };
 
 type FieldErrors = Partial<
   Record<"guestName" | "body" | "attachment", string[]>
@@ -82,13 +85,23 @@ export function WishForm({
   listPath: string;
 }) {
   const router = useRouter();
-  const { addFiles, limits, refreshLimits, checkLimits } = useUploads();
+  const {
+    eventId,
+    addFiles,
+    limits,
+    refreshLimits,
+    checkLimits,
+    holdAttachment,
+    heldAttachment,
+    remove,
+  } = useUploads();
   const maxChars = limits.wishMaxChars;
   const fileInputId = useId();
-  const [body, setBody] = useState(() => getUnsentWish(token).body);
-  const [file, setFile] = useState<File | null>(
-    () => getUnsentWish(token).file,
-  );
+  const [body, setBody] = useState("");
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  // Plik wybrany teraz wygrywa z zapisanym.
+  const picked = useRef(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -96,9 +109,11 @@ export function WishForm({
   const bodyLength = body.trim().length;
   // Do wczytania skryptów „Dodaj wpis” przeładowałoby stronę i skasowało treść.
   const hydrated = useClientValue(() => true, false);
-  const bodyInput = useEarlyInput<HTMLTextAreaElement>((element) =>
-    setBody(element.value),
-  );
+  // Tekst wpisany przed wczytaniem skryptów wygrywa z zapisanym.
+  const bodyInput = useEarlyInput<HTMLTextAreaElement>((element) => {
+    if (element.value) changeBody(element.value);
+    else setBody(readWishDraft(eventId).body);
+  });
   const fileInput = useEarlyInput<HTMLInputElement>(takeFile);
 
   // Licznik i opis limitów mają być świeże od wejścia na formularz.
@@ -106,17 +121,57 @@ export function WishForm({
     void refreshLimits();
   }, [refreshLimits]);
 
-  // Zapis na bieżąco: ekran hasła może zastąpić formularz w każdej chwili.
   useEffect(() => {
-    keepUnsentWish(token, { body, file });
-  }, [token, body, file]);
+    const saved = readWishDraft(eventId).attachment;
+    if (!saved || picked.current) return;
+    let left = false;
+    setRestoring(true);
+    void withTimeout(heldAttachment(saved.uploadId), RESTORE_MS, {
+      sending: false,
+      file: null,
+    }).then(({ sending, file }) => {
+      if (left) return;
+      setRestoring(false);
+      if (sending) {
+        // Wpis poszedł, zanim strona zniknęła: załącznik już się wysyła.
+        clearWishDraft(eventId);
+        setBody("");
+      } else if (file) {
+        setAttachment({ uploadId: saved.uploadId, file });
+      } else {
+        saveWishDraft(eventId, { attachment: undefined });
+        setErrors((previous) => ({
+          ...previous,
+          attachment: [`Wybierz załącznik ponownie (${saved.name}).`],
+        }));
+      }
+    });
+    return () => {
+      left = true;
+    };
+  }, [eventId, heldAttachment]);
 
-  async function pickFile(picked: File | undefined) {
-    if (!picked) return;
+  // Zapis na bieżąco: ekran hasła albo przeładowanie może przyjść w każdej chwili.
+  function changeBody(value: string) {
+    setBody(value);
+    saveWishDraft(eventId, { body: value });
+  }
+
+  function dropAttachment() {
+    const saved = readWishDraft(eventId).attachment;
+    if (saved) remove(saved.uploadId);
+    saveWishDraft(eventId, { attachment: undefined });
+    setAttachment(null);
+  }
+
+  async function pickFile(chosen: File | undefined) {
+    if (!chosen) return;
+    picked.current = true;
+    setRestoring(false);
     setChecking(true);
     const problem = await checkLimits((current) =>
       checkMediaFile(
-        { mime: resolveMime(picked), sizeBytes: picked.size },
+        { mime: resolveMime(chosen), sizeBytes: chosen.size },
         current,
       ),
     );
@@ -125,12 +180,49 @@ export function WishForm({
       ...previous,
       attachment: problem ? [problem.message] : undefined,
     }));
-    setFile(problem ? null : picked);
+    dropAttachment();
+    if (problem) return;
+    const uploadId = holdAttachment(chosen);
+    saveWishDraft(eventId, { attachment: { uploadId, name: chosen.name } });
+    setAttachment({ uploadId, file: chosen });
   }
 
   function takeFile(element: HTMLInputElement) {
     void pickFile(element.files?.[0]);
     element.value = "";
+  }
+
+  /**
+   * Dodaje wpis pod identyfikatorem zapisanym w formularzu, więc ponowienie
+   * po zgubionej odpowiedzi nie tworzy drugiego. Nowy identyfikator, gdy
+   * zmienił się załącznik albo minął czas na poprawki.
+   */
+  async function send(input: {
+    guestId: string;
+    guestName: string;
+    body: string;
+    withAttachment: boolean;
+  }): Promise<string> {
+    const draft = readWishDraft(eventId);
+    const sameShape =
+      draft.sentWithAttachment === undefined ||
+      draft.sentWithAttachment === input.withAttachment;
+    const post = async (wishId: string) => {
+      saveWishDraft(eventId, {
+        wishId,
+        sentWithAttachment: input.withAttachment,
+      });
+      await createWish(token, { ...input, wishId });
+      return wishId;
+    };
+    try {
+      return await post((sameShape && draft.wishId) || randomUuid());
+    } catch (error) {
+      const late =
+        error instanceof ApiClientError && error.code === "EDIT_WINDOW_CLOSED";
+      if (!late) throw error;
+      return post(randomUuid());
+    }
   }
 
   async function submit(event: React.FormEvent) {
@@ -142,7 +234,7 @@ export function WishForm({
       guestId: getGuestId(),
       guestName: getGuestName(),
       body,
-      withAttachment: file !== null,
+      withAttachment: attachment !== null,
     });
     const tooLong = await checkLimits((current) =>
       checkWishBody(body, current.wishMaxChars),
@@ -160,16 +252,19 @@ export function WishForm({
     }
 
     try {
-      const { wishId } = await createWish(token, parsed.data);
-      if (file) {
+      const wishId = await send(parsed.data);
+      if (attachment) {
         // Załącznik idzie wspólną kolejką wysyłek; wpis opublikuje się po jego dotarciu.
-        rememberDraft(wishId, {
-          guestName: parsed.data.guestName,
-          body: parsed.data.body,
+        const { guestName, body: text } = parsed.data;
+        const queued = addFiles([attachment.file], {
+          id: attachment.uploadId,
+          wish: { id: wishId, guestName, body: text },
         });
-        addFiles([file], { wishId });
+        // Formularz czyścimy dopiero, gdy załącznik jest opisany jako
+        // wysyłany: inaczej ubicie karty zgubiłoby go po cichu.
+        await withTimeout(queued, DESCRIBE_MS, undefined);
       }
-      clearUnsentWish(token);
+      clearWishDraft(eventId);
       router.push(listPath);
     } catch (error) {
       // Włączono hasło: pokazujemy ekran hasła (wpis jest już zapamiętany).
@@ -209,7 +304,7 @@ export function WishForm({
           id="wish-body"
           ref={bodyInput}
           value={body}
-          onChange={(event) => setBody(event.target.value)}
+          onChange={(event) => changeBody(event.target.value)}
           placeholder="Napisz kilka słów…"
           rows={6}
           className="min-h-40 text-base"
@@ -226,8 +321,8 @@ export function WishForm({
             (opcjonalnie, {describeUploadLimits(limits)})
           </span>
         </p>
-        {file ? (
-          <AttachmentPreview file={file} onRemove={() => setFile(null)} />
+        {attachment ? (
+          <AttachmentPreview file={attachment.file} onRemove={dropAttachment} />
         ) : (
           <>
             <input
@@ -236,7 +331,7 @@ export function WishForm({
               type="file"
               accept="image/*,video/*"
               className="peer sr-only"
-              disabled={checking}
+              disabled={checking || restoring}
               onChange={(event) => takeFile(event.target)}
             />
             <label
@@ -247,7 +342,9 @@ export function WishForm({
               )}
             >
               <ImagePlus aria-hidden />
-              {checking ? "Sprawdzanie pliku…" : "Dodaj zdjęcie lub film"}
+              {(restoring && "Wczytywanie załącznika…") ||
+                (checking && "Sprawdzanie pliku…") ||
+                "Dodaj zdjęcie lub film"}
             </label>
           </>
         )}
@@ -259,7 +356,7 @@ export function WishForm({
         <Button
           type="submit"
           size="lg"
-          disabled={!hydrated || pending || checking}
+          disabled={!hydrated || pending || checking || restoring}
         >
           {pending ? "Zapisywanie…" : "Dodaj wpis"}
         </Button>

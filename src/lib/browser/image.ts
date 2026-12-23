@@ -1,5 +1,7 @@
 /** Wczytywanie i pomniejszanie obrazów w przeglądarce (canvas). */
 
+import { withTimeout } from "@/lib/async/timeout";
+
 const LOAD_TIMEOUT_MS = 10_000;
 
 /** `fallback`, gdy przeglądarka nie odpowie w rozsądnym czasie. */
@@ -7,12 +9,7 @@ export function withLoadTimeout<T>(
   promise: Promise<T>,
   fallback: T,
 ): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) =>
-      setTimeout(() => resolve(fallback), LOAD_TIMEOUT_MS),
-    ),
-  ]);
+  return withTimeout(promise, LOAD_TIMEOUT_MS, fallback);
 }
 
 /** null, gdy przeglądarka nie umie zdekodować formatu (np. HEIC w Chrome). */

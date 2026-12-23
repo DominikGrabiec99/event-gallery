@@ -21,7 +21,7 @@ export function GuestPage({
   );
 }
 
-export function InvalidLinkView() {
+export function InvalidLinkView({ children }: { children?: React.ReactNode }) {
   return (
     <GuestPage>
       <div className="my-auto flex flex-col gap-4">
@@ -32,6 +32,7 @@ export function InvalidLinkView() {
           Możliwe, że organizator wygenerował nowy link. Poproś go o aktualny
           kod QR albo link do galerii.
         </p>
+        {children}
       </div>
     </GuestPage>
   );

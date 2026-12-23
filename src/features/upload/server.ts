@@ -4,7 +4,7 @@ import { getApiEvent } from "@/features/events/api";
 import { publishDraftWish, reserveAttachment } from "@/features/wishes/server";
 import { apiError, mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
-import { findGuestMedia } from "@/lib/db/queries/media";
+import { findClientUpload, findGuestMedia } from "@/lib/db/queries/media";
 import { media, type EventRecord, type MediaRecord } from "@/lib/db/schema";
 import { originalKey, THUMB_MIME, thumbKey } from "@/lib/storage/keys";
 import type { StorageAdapter } from "@/lib/storage/types";
@@ -64,6 +64,62 @@ async function isRateLimited(
   );
 }
 
+/** Adresy wysyłki oryginału i (opcjonalnie) miniatury zarejestrowanego pliku. */
+async function uploadTargets(
+  storage: StorageAdapter,
+  record: Pick<MediaRecord, "id" | "eventId" | "originalKey">,
+  input: CreateUploadInput,
+): Promise<UploadTargetsResponse> {
+  return {
+    mediaId: record.id,
+    done: false,
+    original: await storage.createUploadTarget(record.originalKey, {
+      mime: input.mime,
+      sizeBytes: input.sizeBytes,
+    }),
+    thumb: input.thumbSizeBytes
+      ? await storage.createUploadTarget(thumbKey(record.eventId, record.id), {
+          mime: THUMB_MIME,
+          sizeBytes: input.thumbSizeBytes,
+        })
+      : null,
+  };
+}
+
+/** Przyjęty plik (galeria, moderacja albo ukryty): jego treści nie wolno podmienić. */
+function isAccepted(record: MediaRecord): boolean {
+  return record.status !== "uploading" && record.status !== "failed";
+}
+
+/**
+ * Ponowiona rejestracja niedokończonego pliku: ten sam rekord, bez limitu
+ * godzinowego. Zastąpiony załącznik (`failed`) wraca, jeśli wpis go przyjmie.
+ */
+async function resumeUpload(
+  db: Db,
+  storage: StorageAdapter,
+  event: EventRecord,
+  record: MediaRecord,
+  input: CreateUploadInput,
+): Promise<UploadTargetsResponse | Response> {
+  if (record.status === "failed") {
+    if (record.wishId) {
+      const refused = await reserveAttachment(
+        db,
+        event,
+        record.wishId,
+        input.guestId,
+      );
+      if (refused) return refused;
+    }
+    await db
+      .update(media)
+      .set({ status: "uploading" })
+      .where(and(eq(media.id, record.id), eq(media.status, "failed")));
+  }
+  return uploadTargets(storage, record, input);
+}
+
 export async function createUpload(
   db: Db,
   storage: StorageAdapter,
@@ -72,10 +128,38 @@ export async function createUpload(
   uploaderHash: string,
   now = Date.now(),
 ): Promise<UploadTargetsResponse | Response> {
+  const { clientUploadId, guestId } = input;
+  const existing = clientUploadId
+    ? await findClientUpload(db, {
+        eventId: event.id,
+        guestId,
+        clientUploadId,
+      })
+    : null;
+  if (
+    existing &&
+    (existing.sizeBytes !== input.sizeBytes || existing.mime !== input.mime)
+  ) {
+    return apiError(
+      400,
+      "UPLOAD_MISMATCH",
+      "To nie jest ten sam plik. Dodaj go ponownie.",
+    );
+  }
+  // Przed limitami: przyjęty plik zostaje, nawet gdy limit potem obniżono.
+  if (existing && isAccepted(existing)) {
+    // Plik mógł się zapisać, a publikacja wpisu nie.
+    if (existing.wishId && existing.status !== "hidden") {
+      await publishDraftWish(db, event, existing.wishId);
+    }
+    return { mediaId: existing.id, done: true };
+  }
+
   const problem = checkMediaFile(input, uploadLimits(event));
   if (problem) return apiError(400, problem.code, problem.message);
+  if (existing) return resumeUpload(db, storage, event, existing, input);
 
-  if (await isRateLimited(db, event, input.guestId, uploaderHash, now)) {
+  if (await isRateLimited(db, event, guestId, uploaderHash, now)) {
     return apiError(
       429,
       "RATE_LIMITED",
@@ -84,46 +168,50 @@ export async function createUpload(
   }
 
   if (input.wishId) {
-    const refused = await reserveAttachment(
-      db,
-      event,
-      input.wishId,
-      input.guestId,
-    );
+    const refused = await reserveAttachment(db, event, input.wishId, guestId);
     if (refused) return refused;
   }
 
   const mediaId = crypto.randomUUID();
   const original = originalKey(event.id, mediaId, input.mime);
-  await db.insert(media).values({
-    id: mediaId,
-    eventId: event.id,
-    kind: mediaKind(input.mime),
-    originalKey: original,
-    mime: input.mime,
-    sizeBytes: input.sizeBytes,
-    width: input.width ?? null,
-    height: input.height ?? null,
-    durationS: input.durationS ?? null,
-    guestId: input.guestId,
-    guestName: input.guestName || null,
-    uploaderHash,
-    wishId: input.wishId ?? null,
-  });
-
-  return {
-    mediaId,
-    original: await storage.createUploadTarget(original, {
+  const inserted = await db
+    .insert(media)
+    .values({
+      id: mediaId,
+      eventId: event.id,
+      kind: mediaKind(input.mime),
+      originalKey: original,
       mime: input.mime,
       sizeBytes: input.sizeBytes,
-    }),
-    thumb: input.thumbSizeBytes
-      ? await storage.createUploadTarget(thumbKey(event.id, mediaId), {
-          mime: THUMB_MIME,
-          sizeBytes: input.thumbSizeBytes,
-        })
-      : null,
-  };
+      width: input.width ?? null,
+      height: input.height ?? null,
+      durationS: input.durationS ?? null,
+      guestId,
+      guestName: input.guestName || null,
+      uploaderHash,
+      wishId: input.wishId ?? null,
+      clientUploadId: clientUploadId ?? null,
+    })
+    .onConflictDoNothing()
+    .returning({ id: media.id });
+  // Równoległa rejestracja tego samego pliku była pierwsza: dołączamy do niej.
+  if (inserted.length === 0) {
+    return createUpload(db, storage, event, input, uploaderHash, now);
+  }
+
+  return uploadTargets(
+    storage,
+    { id: mediaId, eventId: event.id, originalKey: original },
+    input,
+  );
+}
+
+function uploadIncomplete(): Response {
+  return apiError(
+    409,
+    "UPLOAD_INCOMPLETE",
+    "Plik nie dotarł w całości. Spróbuj wysłać go ponownie.",
+  );
 }
 
 /**
@@ -143,6 +231,8 @@ export async function completeUpload(
     guestId,
   });
   if (!record) return mediaNotFound();
+  // Zastąpiony załącznik: „200” oznaczałoby dla przeglądarki sukces.
+  if (record.status === "failed") return uploadIncomplete();
   // Potwierdzenie jest idempotentne: ponowione po zgubionej odpowiedzi nie tworzy duplikatu.
   if (record.status !== "uploading") {
     // Plik mógł się zapisać, a publikacja wpisu nie — ponowienie ją dokańcza.
@@ -154,11 +244,7 @@ export async function completeUpload(
 
   const stored = await storage.head(record.originalKey);
   if (!stored || stored.sizeBytes !== record.sizeBytes) {
-    return apiError(
-      409,
-      "UPLOAD_INCOMPLETE",
-      "Plik nie dotarł w całości. Spróbuj wysłać go ponownie.",
-    );
+    return uploadIncomplete();
   }
 
   const thumb = thumbKey(event.id, mediaId);

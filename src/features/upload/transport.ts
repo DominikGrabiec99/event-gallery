@@ -1,7 +1,7 @@
 import { ApiClientError, apiPostJson } from "@/lib/api/client";
 import { isRetryableStatus } from "@/lib/async/retry";
 import { createStallGuard } from "@/lib/async/stall";
-import { getGuestId, getGuestName } from "@/lib/guest/identity";
+import { getGuestName } from "@/lib/guest/identity";
 import type { UploadTarget } from "@/lib/storage/types";
 import {
   checkMediaFile,
@@ -10,22 +10,59 @@ import {
   type MediaMime,
   type UploadTargetsResponse,
 } from "@/lib/validation/media";
+import type { UploadRecord } from "@/lib/validation/upload-record";
 import type { LimitsStore } from "./limits-store";
 import { inspectMedia, type MediaInfo } from "./media-info";
 import {
   UPLOAD_FAILED_MESSAGE,
   UploadError,
+  type HoldReason,
   type ProcessContext,
   type UploadItem,
 } from "./queue";
 
+/** Stan pliku w kolejce; procesor dopisuje tu postęp rozmowy z API. */
 export type UploadPayload = {
-  file: File;
+  /** null = odtworzony po przeładowaniu, czytany z telefonu przy wysyłce. */
+  file: File | null;
   /** null = nieobsługiwany format (plik odrzucony już przy dodawaniu). */
   mime: MediaMime | null;
   /** Załącznik wpisu w księdze gości. */
-  wishId?: string;
+  wish?: UploadRecord["wish"];
+  guestId: string;
+  guestName: string;
+  mediaId?: string;
+  /** Oryginał dotarł do storage. */
+  sent?: boolean;
+  /** Zawartość jest zapisana w telefonie. */
+  stored?: boolean;
+  /**
+   * Zawartość przepadła przed zapisem: można najwyżej potwierdzić wysłany
+   * plik. Rekord zostaje przy swojej karcie, bo ona może go jeszcze mieć.
+   */
+  unclaimed?: boolean;
 };
+
+/** Zapis postępu pliku poza pamięcią karty; żadna metoda nie rzuca. */
+export type UploadJournal = {
+  /** Początek próby; false = plik przejęła inna karta. */
+  begin(id: string): Promise<boolean>;
+  /** Próba zakończona (dobrze albo źle), a nie przerwana. */
+  end(id: string): void;
+  progress(
+    id: string,
+    state: { mediaId: string | undefined; sent: boolean },
+  ): void;
+  readCopy(id: string): Promise<File | null>;
+};
+
+export function lostFileMessage(name: string): string {
+  return `Nie zdążyliśmy zapisać ${name}, dodaj go jeszcze raz.`;
+}
+
+const UNREADABLE_MESSAGE = "Nie da się odczytać pliku, dodaj go ponownie.";
+const DELETED_MESSAGE =
+  "Tego pliku nie ma już w galerii. Ponów, jeśli chcesz go dodać.";
 
 /** Udział etapów w pasku postępu: rejestracja / oryginał / potwierdzenie. */
 const PROGRESS = { registered: 0.05, uploaded: 0.95 } as const;
@@ -38,6 +75,12 @@ function isRetryableUpload(status: number): boolean {
   return status === 409 || isRetryableStatus(status);
 }
 
+const HOLDS: Record<string, HoldReason> = {
+  PASSWORD_REQUIRED: "password",
+  UPLOAD_CLOSED: "closed",
+  EVENT_NOT_FOUND: "gone",
+};
+
 /** Wywołanie API wysyłki; błędy mapowane na UploadError (czy ponawiać). */
 async function apiPost<T>(url: string, body: unknown): Promise<T> {
   try {
@@ -49,7 +92,8 @@ async function apiPost<T>(url: string, body: unknown): Promise<T> {
     if (!(error instanceof ApiClientError)) throw error;
     throw new UploadApiError(
       error.status === 0 ? NETWORK_ERROR : error.message,
-      isRetryableUpload(error.status),
+      // Odpowiedź bez kodu to nie nasze API (np. strona logowania Wi-Fi).
+      !error.code || isRetryableUpload(error.status),
       error.code,
     );
   }
@@ -61,30 +105,33 @@ class UploadApiError extends UploadError {
     retryable: boolean,
     readonly code?: string,
   ) {
-    super(message, retryable, code === "PASSWORD_REQUIRED");
+    super(message, retryable, { hold: code ? HOLDS[code] : undefined });
   }
 }
 
 /**
  * PUT pliku prosto do storage. XHR, bo fetch nie raportuje postępu wysyłania;
- * strażnik przerywa wysyłkę, która utknęła (brak postępu przez 45 s).
+ * strażnik przerywa wysyłkę, która utknęła (brak postępu przez 45 s). Każdą
+ * porażkę ponawiamy: nowa rejestracja daje świeży adres.
  */
 function putWithProgress(
   target: UploadTarget,
   body: Blob,
+  signal: AbortSignal,
   onProgress: (fraction: number) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     const request = new XMLHttpRequest();
     const stall = createStallGuard(() => request.abort());
-    const fail = (retryable: boolean) => {
+    const abort = () => request.abort();
+    const finish = () => {
       stall.clear();
-      reject(
-        new UploadError(
-          retryable ? NETWORK_ERROR : UPLOAD_FAILED_MESSAGE,
-          retryable,
-        ),
-      );
+      signal.removeEventListener("abort", abort);
+    };
+    const fail = (message: string) => {
+      finish();
+      reject(new UploadError(message, true));
     };
 
     request.open("PUT", target.url);
@@ -96,66 +143,117 @@ function putWithProgress(
       if (event.lengthComputable) onProgress(event.loaded / event.total);
     };
     request.onload = () => {
-      stall.clear();
-      if (request.status >= 200 && request.status < 300) resolve();
-      else fail(isRetryableUpload(request.status));
+      if (request.status < 200 || request.status >= 300) {
+        return fail(UPLOAD_FAILED_MESSAGE);
+      }
+      finish();
+      resolve();
     };
-    request.onerror = () => fail(true);
-    request.onabort = () => fail(true);
+    request.onerror = () => fail(NETWORK_ERROR);
+    request.onabort = () => fail(NETWORK_ERROR);
+    signal.addEventListener("abort", abort, { once: true });
     request.send(body);
   });
 }
 
+/** Czy przeglądarka nadal umie czytać plik (uchwyt potrafi przestać działać). */
+async function isReadable(file: File): Promise<boolean> {
+  try {
+    await file.slice(0, 1).arrayBuffer();
+    await file.slice(-1).arrayBuffer();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Wysyłka jednego pliku: miniatura i walidacja w przeglądarce → rejestracja
- * w API → oryginał i miniatura prosto do storage → potwierdzenie w API.
- * Gdy plik już dotarł, a zginęła tylko odpowiedź potwierdzenia, ponowienie
- * powtarza samo potwierdzenie (bez drugiej kopii pliku w galerii).
+ * w API → miniatura i oryginał prosto do storage → potwierdzenie w API.
+ * Gdy API już zna plik (ponowienie, przeładowanie strony), najpierw próbujemy
+ * samego potwierdzenia; rejestracja z `clientUploadId` nie robi duplikatów.
  */
 export function createUploadProcessor(options: {
   token: string;
   /** Organizator może zmienić limity w trakcie. */
   limits: Pick<LimitsStore, "check" | "refresh">;
+  journal: UploadJournal;
 }) {
+  const { journal } = options;
   const inspected = new WeakMap<File, Promise<MediaInfo>>();
-  const uploadedMediaIds = new WeakMap<File, string>();
   const apiBase = `/api/e/${options.token}/uploads`;
 
-  async function complete(file: File, mediaId: string): Promise<void> {
+  function remember(
+    item: UploadItem<UploadPayload>,
+    mediaId: string | undefined,
+    sent = false,
+  ) {
+    Object.assign(item.payload, { mediaId, sent });
+    // Rekordu innej karty nie zmieniamy.
+    if (!item.payload.unclaimed) journal.progress(item.id, { mediaId, sent });
+  }
+
+  const complete = (item: UploadItem<UploadPayload>, mediaId: string) =>
+    apiPost(`${apiBase}/${mediaId}/complete`, {
+      guestId: item.payload.guestId,
+    });
+
+  /** false = potwierdzenie nie wystarczy, trzeba wysłać plik. */
+  async function confirm(
+    item: UploadItem<UploadPayload>,
+    mediaId: string,
+  ): Promise<boolean> {
     try {
-      await apiPost(`${apiBase}/${mediaId}/complete`, {
-        guestId: getGuestId(),
-      });
-      uploadedMediaIds.delete(file);
+      await complete(item, mediaId);
+      return true;
     } catch (error) {
-      // Plik nie dotarł w całości — następna próba wyśle go od nowa.
-      if (
-        error instanceof UploadApiError &&
-        error.code === "UPLOAD_INCOMPLETE"
-      ) {
-        uploadedMediaIds.delete(file);
+      if (!(error instanceof UploadApiError)) throw error;
+      if (error.code === "UPLOAD_INCOMPLETE") {
+        remember(item, undefined);
+        return false;
       }
-      throw error;
+      if (error.code !== "MEDIA_NOT_FOUND") throw error;
+      const { sent } = item.payload;
+      remember(item, undefined);
+      // Wysłany i zniknął: ktoś go usunął, więc nie przywracamy go sami.
+      if (sent) {
+        throw new UploadError(DELETED_MESSAGE, false, { manual: true });
+      }
+      return false;
     }
   }
 
-  return async function process(
+  /** Plik z pamięci karty, a gdy go brak albo nie da się czytać: z telefonu. */
+  async function readableFile(item: UploadItem<UploadPayload>): Promise<File> {
+    const { file, stored, unclaimed } = item.payload;
+    if (file && (await isReadable(file))) return file;
+    const copy = unclaimed ? null : await journal.readCopy(item.id);
+    if (copy && (await isReadable(copy))) return (item.payload.file = copy);
+    if (!file && !stored) {
+      throw new UploadError(lostFileMessage(item.name), false);
+    }
+    // Ręcznie, nie „odrzucony”: chwilowy błąd odczytu nie może skasować kopii.
+    throw new UploadError(UNREADABLE_MESSAGE, false, { manual: true });
+  }
+
+  async function send(
     item: UploadItem<UploadPayload>,
+    mime: MediaMime,
     context: ProcessContext,
   ): Promise<void> {
-    const { file, mime } = item.payload;
-    if (!mime) throw new UploadError("Ten format nie jest obsługiwany.", false);
-
-    const pendingMediaId = uploadedMediaIds.get(file);
-    if (pendingMediaId) {
+    const { signal } = context;
+    const { mediaId: knownId, guestId } = item.payload;
+    if (knownId) {
       context.onProgress(PROGRESS.uploaded);
-      return complete(file, pendingMediaId);
+      if (await confirm(item, knownId)) return;
+      context.onProgress(0);
     }
 
+    const file = await readableFile(item);
     if (!inspected.has(file))
       inspected.set(file, inspectMedia(file, mediaKind(mime)));
     const info = await inspected.get(file)!;
-    if (info.thumb && !item.thumbUrl) {
+    if (info.thumb && !item.thumbUrl && !signal.aborted) {
       context.setThumbUrl(URL.createObjectURL(info.thumb));
     }
 
@@ -166,6 +264,7 @@ export function createUploadProcessor(options: {
       ),
     );
     if (problem) throw new UploadError(problem.message, false);
+    signal.throwIfAborted();
 
     const targets = await apiPost<UploadTargetsResponse>(apiBase, {
       mime,
@@ -173,10 +272,11 @@ export function createUploadProcessor(options: {
       durationS: info.durationS,
       width: info.width,
       height: info.height,
-      guestId: getGuestId(),
-      guestName: getGuestName() || undefined,
+      guestId,
+      guestName: getGuestName() || item.payload.guestName || undefined,
       thumbSizeBytes: info.thumb?.size,
-      wishId: item.payload.wishId,
+      wishId: item.payload.wish?.id,
+      clientUploadId: item.id,
     }).catch((error: unknown) => {
       // Limit obniżono po wczytaniu strony: pobieramy go dla opisów i kolejnych plików.
       if (error instanceof UploadApiError && isFileLimitError(error.code)) {
@@ -184,22 +284,53 @@ export function createUploadProcessor(options: {
       }
       throw error;
     });
+    if (targets.done) return;
+    signal.throwIfAborted();
+    remember(item, targets.mediaId);
     context.onProgress(PROGRESS.registered);
 
-    await putWithProgress(targets.original, file, (fraction) =>
+    // Miniatura przed oryginałem: potwierdzenie po przerwaniu nie opublikuje
+    // pliku bez niej.
+    if (targets.thumb && info.thumb) {
+      // Brak miniatury nie blokuje wysyłki — galeria pokaże kafelek zastępczy.
+      await putWithProgress(targets.thumb, info.thumb, signal, () => {}).catch(
+        () => {},
+      );
+    }
+    await putWithProgress(targets.original, file, signal, (fraction) =>
       context.onProgress(
         PROGRESS.registered +
           fraction * (PROGRESS.uploaded - PROGRESS.registered),
       ),
     );
-    if (targets.thumb && info.thumb) {
-      // Brak miniatury nie blokuje wysyłki — galeria pokaże kafelek zastępczy.
-      await putWithProgress(targets.thumb, info.thumb, () => {}).catch(
-        () => {},
-      );
-    }
-    uploadedMediaIds.set(file, targets.mediaId);
+    remember(item, targets.mediaId, true);
     context.onProgress(PROGRESS.uploaded);
-    await complete(file, targets.mediaId);
+    signal.throwIfAborted();
+    await complete(item, targets.mediaId).catch((error: unknown) => {
+      // Plik nie dotarł w całości — następna próba wyśle go od nowa.
+      if (
+        error instanceof UploadApiError &&
+        error.code === "UPLOAD_INCOMPLETE"
+      ) {
+        remember(item, undefined);
+      }
+      throw error;
+    });
+  }
+
+  return async function process(
+    item: UploadItem<UploadPayload>,
+    context: ProcessContext,
+  ): Promise<void> {
+    const { mime, unclaimed } = item.payload;
+    if (!mime) throw new UploadError("Ten format nie jest obsługiwany.", false);
+    if (!unclaimed && !(await journal.begin(item.id))) {
+      throw new UploadError("", false, { dropped: true });
+    }
+    try {
+      await send(item, mime, context);
+    } finally {
+      if (!unclaimed) journal.end(item.id);
+    }
   };
 }

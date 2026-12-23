@@ -1,36 +1,31 @@
 /**
- * Treść wpisów, których załącznik jeszcze się wysyła (tylko w tej karcie
- * przeglądarki) — żeby autor od razu widział swój wpis na liście.
+ * Niewysłany formularz wpisu, osobno dla wydarzenia: w localStorage, bo zapis
+ * synchroniczny przetrwa nawet ubicie karty. Załącznik leży w kolejce wysyłek.
  */
-const drafts = new Map<string, { guestName: string; body: string }>();
+import { readLocal, removeLocal, writeLocal } from "@/lib/browser/local-store";
+import {
+  wishDraftSchema,
+  type WishDraft,
+} from "@/lib/validation/upload-record";
 
-export function rememberDraft(
-  wishId: string,
-  draft: { guestName: string; body: string },
-) {
-  drafts.set(wishId, draft);
+const key = (eventId: string) => `event-gallery:wish:${eventId}`;
+
+export function readWishDraft(eventId: string): WishDraft {
+  try {
+    const stored: unknown = JSON.parse(readLocal(key(eventId)) ?? "null");
+    return wishDraftSchema.safeParse(stored).data ?? { body: "" };
+  } catch {
+    return { body: "" };
+  }
 }
 
-export function getDraft(wishId: string) {
-  return drafts.get(wishId);
+export function saveWishDraft(eventId: string, changes: Partial<WishDraft>) {
+  writeLocal(
+    key(eventId),
+    JSON.stringify({ ...readWishDraft(eventId), ...changes }),
+  );
 }
 
-type UnsentWish = { body: string; file: File | null };
-
-/**
- * Niewysłany formularz wpisu (osobno dla wydarzenia, tylko w pamięci karty):
- * przetrwa np. ekran hasła włączonego w trakcie pisania.
- */
-const unsent = new Map<string, UnsentWish>();
-
-export function keepUnsentWish(token: string, wish: UnsentWish) {
-  unsent.set(token, wish);
-}
-
-export function getUnsentWish(token: string): UnsentWish {
-  return unsent.get(token) ?? { body: "", file: null };
-}
-
-export function clearUnsentWish(token: string) {
-  unsent.delete(token);
+export function clearWishDraft(eventId: string) {
+  removeLocal(key(eventId));
 }

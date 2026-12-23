@@ -50,6 +50,8 @@ export async function seedEvent(
   return event;
 }
 
+export type SeededEvent = Awaited<ReturnType<typeof seedEvent>>;
+
 /** Plik z obiektami w buckecie (oryginał i miniatura). */
 export async function seedMedia(
   db: Db,

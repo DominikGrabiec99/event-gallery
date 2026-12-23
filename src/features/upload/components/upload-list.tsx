@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  Check,
-  CircleAlert,
-  Film,
-  Image as ImageIcon,
-  RotateCw,
-  X,
-} from "lucide-react";
+import { Check, Film, Image as ImageIcon, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/format/bytes";
@@ -22,6 +15,8 @@ const STATUS_TEXT: Partial<Record<UploadStatus, string>> = {
   retrying: "Słaby zasięg — ponowimy za chwilę…",
   offline: "Czeka na internet…",
   locked: "Czeka na hasło…",
+  closed: "Czeka — dodawanie zamknięte",
+  gone: "Czeka — link się zmienił",
 };
 
 function Thumbnail({ item }: { item: UploadItem<UploadPayload> }) {
@@ -79,38 +74,31 @@ function Actions({ item }: { item: UploadItem<UploadPayload> }) {
       <Check aria-label="Wysłano" className="size-5 shrink-0 text-primary" />
     );
   }
-  if (item.status === "failed" || item.status === "locked") {
-    return (
-      <Button
-        variant="outline"
-        onClick={() => (item.status === "locked" ? unlock() : retry(item.id))}
-      >
-        <RotateCw aria-hidden />
-        Ponów
-      </Button>
-    );
-  }
-  if (item.status === "rejected") {
-    return (
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={`Usuń ${item.name} z listy`}
-        onClick={() => remove(item.id)}
-      >
-        <X aria-hidden />
-      </Button>
-    );
-  }
-  if (item.status === "offline" || item.status === "retrying") {
-    return (
-      <CircleAlert
-        aria-hidden
-        className="size-5 shrink-0 text-muted-foreground"
-      />
-    );
-  }
-  return null;
+  if (item.status === "preparing" || item.status === "uploading") return null;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {(item.status === "failed" || item.status === "locked") && (
+        <Button
+          variant="outline"
+          onClick={() => (item.status === "locked" ? unlock() : retry(item.id))}
+        >
+          <RotateCw aria-hidden />
+          Ponów
+        </Button>
+      )}
+      {/* Załącznik wpisu usuwa się na karcie wpisu w księdze. */}
+      {!item.payload.wish && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Usuń ${item.name} z listy`}
+          onClick={() => remove(item.id)}
+        >
+          <X aria-hidden />
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function UploadList() {

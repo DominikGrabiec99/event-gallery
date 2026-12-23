@@ -11,8 +11,13 @@ type Payload = { name: string };
 
 /** Kontroler wysyłek: każde wywołanie process czeka, aż test je rozstrzygnie. */
 function createHarness(
-  options: { concurrency?: number; online?: boolean } = {},
+  options: {
+    concurrency?: number;
+    online?: boolean;
+    canFinish?: (item: UploadItem<Payload>) => boolean;
+  } = {},
 ) {
+  const settled: string[] = [];
   let online = options.online ?? true;
   const calls: {
     item: UploadItem<Payload>;
@@ -32,6 +37,8 @@ function createHarness(
     },
     concurrency: options.concurrency ?? 3,
     backoffMs: [1_000, 3_000],
+    canFinish: options.canFinish,
+    onSettled: (item) => settled.push(`${item.name}:${item.status}`),
   });
   const add = (...names: string[]) =>
     queue.add(
@@ -42,7 +49,7 @@ function createHarness(
     online = value;
     queue.setOnline(value);
   };
-  return { queue, calls, add, statuses, setOnline };
+  return { queue, calls, add, statuses, setOnline, settled };
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -175,13 +182,6 @@ describe("UploadQueue", () => {
     expect(queue.getSnapshot()).toHaveLength(0);
   });
 
-  it("nie usuwa pliku w trakcie wysyłania", () => {
-    const { add, queue } = createHarness();
-    add("a");
-    queue.remove(queue.getSnapshot()[0].id);
-    expect(queue.getSnapshot()).toHaveLength(1);
-  });
-
   it("powiadamia subskrybentów i daje nową tablicę przy każdej zmianie", () => {
     const { add, queue } = createHarness();
     const listener = vi.fn();
@@ -197,7 +197,9 @@ describe("UploadQueue", () => {
       concurrency: 1,
     });
     add("a", "b");
-    calls[0].reject(new UploadError("Wymagane hasło", false, true));
+    calls[0].reject(
+      new UploadError("Wymagane hasło", false, { hold: "password" }),
+    );
     await flush();
     add("c");
     setOnline(false);
@@ -215,16 +217,22 @@ describe("UploadQueue", () => {
   it("401 z próby sprzed unlock() nie blokuje kolejki ponownie", async () => {
     const { queue, calls, add, statuses } = createHarness({ concurrency: 2 });
     add("a", "b");
-    calls[0].reject(new UploadError("Wymagane hasło", false, true));
+    calls[0].reject(
+      new UploadError("Wymagane hasło", false, { hold: "password" }),
+    );
     await flush();
     queue.unlock();
     // „b” wysłane przed odblokowaniem dostaje odpowiedź dopiero teraz.
-    calls[1].reject(new UploadError("Wymagane hasło", false, true));
+    calls[1].reject(
+      new UploadError("Wymagane hasło", false, { hold: "password" }),
+    );
     await flush();
     expect(statuses()).toEqual(["preparing", "preparing"]);
     expect(calls).toHaveLength(4);
     // 401 z nowej próby znów wstrzymuje kolejkę.
-    calls[3].reject(new UploadError("Wymagane hasło", false, true));
+    calls[3].reject(
+      new UploadError("Wymagane hasło", false, { hold: "password" }),
+    );
     await flush();
     add("c");
     expect(statuses()).toEqual(["preparing", "locked", "locked"]);
@@ -234,11 +242,106 @@ describe("UploadQueue", () => {
     const { queue, calls, add, statuses } = createHarness();
     add("a");
     queue.resume();
-    calls[0].reject(new UploadError("Wymagane hasło", false, true));
+    calls[0].reject(
+      new UploadError("Wymagane hasło", false, { hold: "password" }),
+    );
     await flush();
     expect(statuses()).toEqual(["locked"]);
     queue.resume();
     expect(statuses()).toEqual(["preparing"]);
+  });
+});
+
+describe("UploadQueue: wstrzymania, usuwanie, odtwarzanie", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["closed", "closed"],
+    ["gone", "gone"],
+    ["password", "locked"],
+  ] as const)(
+    "%s wstrzymuje pliki zamiast je odrzucać",
+    async (hold, status) => {
+      const { calls, add, statuses, queue } = createHarness({ concurrency: 1 });
+      add("a", "b");
+      calls[0].reject(new UploadError("Odmowa", false, { hold }));
+      await flush();
+      add("c");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(statuses()).toEqual([status, status, status]);
+      expect(calls).toHaveLength(1);
+
+      queue.unlock();
+      expect(statuses()).toEqual(["preparing", "queued", "queued"]);
+    },
+  );
+
+  it("przy zamkniętym dodawaniu kończy pliki, które API już zna", async () => {
+    const { calls, add, statuses } = createHarness({
+      concurrency: 1,
+      canFinish: (item) => item.name === "c",
+    });
+    add("a", "b", "c");
+    calls[0].reject(new UploadError("Zamknięte", false, { hold: "closed" }));
+    await flush();
+    expect(statuses()).toEqual(["closed", "closed", "preparing"]);
+    // Odmowa rejestracji takiego pliku nie robi pętli.
+    calls[1].reject(new UploadError("Zamknięte", false, { hold: "closed" }));
+    await flush();
+    expect(statuses()).toEqual(["closed", "closed", "closed"]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("reopen() działa tylko przy zamkniętym dodawaniu", async () => {
+    const { calls, add, statuses, queue } = createHarness();
+    add("a");
+    calls[0].reject(new UploadError("Hasło", false, { hold: "password" }));
+    await flush();
+    queue.reopen();
+    expect(statuses()).toEqual(["locked"]);
+  });
+
+  it("remove() przerywa trwającą wysyłkę i zwalnia miejsce", async () => {
+    const { calls, add, queue, settled } = createHarness({ concurrency: 1 });
+    add("a", "b");
+    queue.remove(queue.getSnapshot()[0].id);
+    expect(calls[0].context.signal.aborted).toBe(true);
+    expect(calls).toHaveLength(2);
+    calls[0].reject(new UploadError("Sieć", true));
+    await flush();
+    expect(queue.getSnapshot().map((item) => item.name)).toEqual(["b"]);
+    expect(settled).toEqual([]);
+  });
+
+  it("zgłasza rozliczone pliki, a oddane innej karcie znikają po cichu", async () => {
+    const { calls, add, queue, settled } = createHarness({ concurrency: 4 });
+    add("a", "b", "c", "d");
+    calls[0].resolve();
+    calls[1].reject(new UploadError("Zły", false));
+    calls[2].reject(new UploadError("Nie ma", false, { manual: true }));
+    calls[3].reject(new UploadError("", false, { dropped: true }));
+    await flush();
+    expect(settled).toEqual(["a:done", "b:rejected", "c:failed"]);
+    expect(queue.getSnapshot()).toHaveLength(3);
+    expect(queue.getSnapshot()[2]).toMatchObject({ manual: true });
+  });
+
+  it("przyjmuje własne id raz, a wpis do ręcznego „Ponów” nie startuje sam", () => {
+    const { calls, queue, statuses } = createHarness();
+    const entry = {
+      id: "x",
+      name: "x",
+      sizeBytes: 1,
+      payload: { name: "x" },
+      manualMessage: "Przerwane",
+    };
+    queue.add([entry]);
+    queue.add([entry]);
+    expect(statuses()).toEqual(["failed"]);
+    expect(calls).toHaveLength(0);
+    queue.retry("x");
+    expect(calls).toHaveLength(1);
   });
 });
 

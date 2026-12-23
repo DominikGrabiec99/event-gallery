@@ -18,7 +18,7 @@ import {
 import { eventColumns } from "./queries";
 
 /** Tyle o wydarzeniu wolno pokazać komuś, kto nie podał hasła. */
-type LockedEvent = Pick<EventRecord, "token" | "name" | "type"> & {
+type LockedEvent = Pick<EventRecord, "id" | "token" | "name" | "type"> & {
   limits: GuestLimits;
 };
 
@@ -59,6 +59,7 @@ export async function resolveGuestAccess(
   return {
     status: "locked",
     event: {
+      id: event.id,
       token: event.token,
       name,
       type,

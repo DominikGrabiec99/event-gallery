@@ -1,4 +1,4 @@
-import { apiFetch, apiPostJson } from "@/lib/api/client";
+import { ApiClientError, apiFetch, apiPostJson } from "@/lib/api/client";
 import { GUEST_ID_HEADER } from "@/lib/guest/identity";
 import type { WishesPage, WishItem } from "@/lib/validation/wishes";
 
@@ -24,6 +24,7 @@ export function createWish(
     guestName: string;
     body: string;
     withAttachment: boolean;
+    wishId: string;
   },
 ) {
   return apiPostJson<{ wishId: string; status: string }>(base(token), input, {
@@ -47,15 +48,26 @@ export function updateWish(
   );
 }
 
-export function deleteWish(token: string, wishId: string, guestId: string) {
-  return apiPostJson<void>(
-    `${base(token)}/${wishId}`,
-    { guestId },
-    {
-      method: "DELETE",
-      fallbackMessage: "Nie udało się usunąć wpisu. Spróbuj ponownie.",
-    },
-  );
+export async function deleteWish(
+  token: string,
+  wishId: string,
+  guestId: string,
+): Promise<void> {
+  try {
+    await apiPostJson<void>(
+      `${base(token)}/${wishId}`,
+      { guestId },
+      {
+        method: "DELETE",
+        fallbackMessage: "Nie udało się usunąć wpisu. Spróbuj ponownie.",
+      },
+    );
+  } catch (error) {
+    // Już go nie ma (usunięty w innej karcie, ponowione usuwanie).
+    const gone =
+      error instanceof ApiClientError && error.code === "WISH_NOT_FOUND";
+    if (!gone) throw error;
+  }
 }
 
 export function publishWishWithoutAttachment(

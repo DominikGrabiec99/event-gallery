@@ -10,7 +10,6 @@ import { useUploads } from "@/features/upload/upload-context";
 import { getGuestId } from "@/lib/guest/identity";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { deleteWish, publishWishWithoutAttachment } from "../api-client";
-import { getDraft } from "../drafts";
 import { DeleteWishButton } from "./delete-wish-button";
 
 /**
@@ -28,8 +27,8 @@ export function DraftWishCard({
 }) {
   const { retry, remove, unlock } = useUploads();
   const { busy, error, run } = useAsyncAction();
-  const wishId = upload.payload.wishId!;
-  const draft = getDraft(wishId);
+  const draft = upload.payload.wish!;
+  const wishId = draft.id;
   const problem = upload.status === "failed" || upload.status === "rejected";
 
   /** Akcja kończąca szkic: po sukcesie znika z kolejki i odświeżamy listę. */
@@ -39,19 +38,23 @@ export function DraftWishCard({
     onResolved();
   }
 
+  const deleteButton = (
+    <DeleteWishButton
+      disabled={busy}
+      onDelete={() => resolve(() => deleteWish(token, wishId, getGuestId()))}
+    />
+  );
+  const held = upload.status === "locked" || upload.status === "closed";
+
   return (
     <article className="flex flex-col gap-3 rounded-lg border border-dashed bg-background p-4">
       <header className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">
-          {draft?.guestName ?? "Twój wpis"}
-        </h2>
+        <h2 className="text-[15px] font-semibold">{draft.guestName}</h2>
         <span className="text-xs text-muted-foreground">Twój wpis</span>
       </header>
-      {draft && (
-        <p className="text-[15px] leading-relaxed break-words whitespace-pre-line">
-          {draft.body}
-        </p>
-      )}
+      <p className="text-[15px] leading-relaxed break-words whitespace-pre-line">
+        {draft.body}
+      </p>
 
       {problem ? (
         <>
@@ -81,12 +84,7 @@ export function DraftWishCard({
             >
               Opublikuj bez załącznika
             </Button>
-            <DeleteWishButton
-              disabled={busy}
-              onDelete={() =>
-                resolve(() => deleteWish(token, wishId, getGuestId()))
-              }
-            />
+            {deleteButton}
           </div>
           <FormError>{error}</FormError>
         </>
@@ -96,15 +94,13 @@ export function DraftWishCard({
             <LoaderCircle aria-hidden className="size-4 animate-spin" />
             {(upload.status === "offline" && "Załącznik czeka na internet…") ||
               (upload.status === "locked" && "Załącznik czeka na hasło…") ||
+              (upload.status === "closed" &&
+                "Załącznik czeka — dodawanie zamknięte.") ||
+              (upload.status === "gone" &&
+                "Załącznik czeka — link się zmienił.") ||
               "Wysyłanie załącznika — wpis pojawi się po jego dotarciu."}
           </p>
-          {upload.status === "locked" && (
-            // Wyjście, gdy hasło podano w innej karcie.
-            <Button variant="outline" className="self-start" onClick={unlock}>
-              <RotateCw aria-hidden />
-              Ponów
-            </Button>
-          )}
+
           {upload.status === "uploading" && (
             <Progress
               value={Math.round(upload.progress * 100)}
@@ -112,6 +108,17 @@ export function DraftWishCard({
               className="h-1.5"
             />
           )}
+          <div className="flex flex-wrap gap-2">
+            {/* Wyjście, gdy hasło podano w innej karcie albo znów otwarto. */}
+            {held && (
+              <Button variant="outline" onClick={unlock}>
+                <RotateCw aria-hidden />
+                Ponów
+              </Button>
+            )}
+            {deleteButton}
+          </div>
+          <FormError>{error}</FormError>
         </div>
       )}
     </article>

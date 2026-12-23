@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ResumeUploads } from "@/features/upload/components/resume-uploads";
+import { UploadNotices } from "@/features/upload/components/upload-notices";
 import type { EventRecord } from "@/lib/db/schema";
 import { loadGuestEvent } from "../guest";
 import { PasswordGate } from "./password-gate";
@@ -25,10 +26,12 @@ export async function withOpenEvent(
     }
     case "open":
       return (
-        <>
+        // Pasek zabiera miejsce stronie zamiast spychać przycisk pod ekran.
+        <div className="flex min-h-dvh flex-col [&>main]:min-h-0 [&>main]:flex-1">
           <ResumeUploads />
+          <UploadNotices uploadPath={`/e/${eventRef}/upload`} />
           {await render(access.event, eventRef)}
-        </>
+        </div>
       );
   }
 }

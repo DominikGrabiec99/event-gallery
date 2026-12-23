@@ -17,7 +17,10 @@ const MIME_TYPES = {
 } as const satisfies Record<string, { kind: MediaRecord["kind"]; ext: string }>;
 
 export type MediaMime = keyof typeof MIME_TYPES;
-const MEDIA_MIMES = Object.keys(MIME_TYPES) as [MediaMime, ...MediaMime[]];
+export const MEDIA_MIMES = Object.keys(MIME_TYPES) as [
+  MediaMime,
+  ...MediaMime[],
+];
 
 /** Rozszerzenie → MIME (z MIME_TYPES, plus „jpeg”), gdy przeglądarka nie poda typu. */
 const EXTENSION_MIMES: Record<string, MediaMime> = {
@@ -110,12 +113,18 @@ export const createUploadSchema = z.object({
     .optional(),
   /** Załącznik wpisu w księdze gości (wpis w stanie „draft” tego samego gościa). */
   wishId: idSchema.optional(),
+  /** Stały identyfikator pliku z przeglądarki (ponowienia bez duplikatów). */
+  clientUploadId: idSchema.optional(),
 });
 
 export type CreateUploadInput = z.infer<typeof createUploadSchema>;
 
-export type UploadTargetsResponse = {
-  mediaId: string;
-  original: UploadTarget;
-  thumb: UploadTarget | null;
-};
+export type UploadTargetsResponse =
+  | {
+      mediaId: string;
+      done: false;
+      original: UploadTarget;
+      thumb: UploadTarget | null;
+    }
+  /** Plik jest już przyjęty: nie ma czego wysyłać. */
+  | { mediaId: string; done: true };
