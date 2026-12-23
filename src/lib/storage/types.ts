@@ -33,6 +33,17 @@ export interface StorageBucket {
     value: ArrayBuffer,
     options?: { httpMetadata?: { contentType?: string } },
   ): Promise<unknown>;
+  createMultipartUpload(
+    key: string,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<{
+    uploadPart(
+      partNumber: number,
+      value: ArrayBuffer,
+    ): Promise<{ partNumber: number; etag: string }>;
+    complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>;
+    abort(): Promise<void>;
+  }>;
   get(key: string): Promise<{
     body: ReadableStream;
     size: number;

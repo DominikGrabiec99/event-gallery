@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { InvalidLinkView } from "@/features/events/components/guest-page";
 import { isUploadOpen, loadGuestEvent } from "@/features/events/guest";
 import { UploadProvider } from "@/features/upload/upload-context";
+import { guestLimits } from "@/lib/validation/limits";
 
 export const metadata: Metadata = { robots: { index: false } };
 
@@ -18,7 +19,11 @@ export default async function GuestEventLayout({
   return (
     <UploadProvider
       token={access.event.token}
-      maxVideoSeconds={access.event.maxVideoSeconds}
+      limits={
+        access.status === "open"
+          ? guestLimits(access.event)
+          : access.event.limits
+      }
       uploadOpen={access.status === "open" && isUploadOpen(access.event)}
     >
       {children}

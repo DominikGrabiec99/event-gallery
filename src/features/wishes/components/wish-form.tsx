@@ -12,11 +12,9 @@ import { useUploads } from "@/features/upload/upload-context";
 import { ApiClientError, errorMessage } from "@/lib/api/client";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import { cn } from "@/lib/utils/cn";
+import { describeUploadLimits } from "@/lib/validation/limits";
 import { checkMediaFile, mediaKind, resolveMime } from "@/lib/validation/media";
-import {
-  createWishSchema,
-  WISH_BODY_MAX_LENGTH,
-} from "@/lib/validation/wishes";
+import { checkWishBody, createWishSchema } from "@/lib/validation/wishes";
 import { createWish } from "../api-client";
 import {
   clearUnsentWish,
@@ -77,14 +75,13 @@ function AttachmentPreview({
 export function WishForm({
   token,
   listPath,
-  maxVideoSeconds,
 }: {
   token: string;
   listPath: string;
-  maxVideoSeconds: number;
 }) {
   const router = useRouter();
-  const { addFiles } = useUploads();
+  const { addFiles, limits, refreshLimits, checkLimits } = useUploads();
+  const maxChars = limits.wishMaxChars;
   const fileInputId = useId();
   const [body, setBody] = useState(() => getUnsentWish(token).body);
   const [file, setFile] = useState<File | null>(
@@ -93,18 +90,29 @@ export function WishForm({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const bodyLength = body.trim().length;
+
+  // Licznik i opis limitów mają być świeże od wejścia na formularz.
+  useEffect(() => {
+    void refreshLimits();
+  }, [refreshLimits]);
 
   // Zapis na bieżąco: ekran hasła może zastąpić formularz w każdej chwili.
   useEffect(() => {
     keepUnsentWish(token, { body, file });
   }, [token, body, file]);
 
-  function pickFile(picked: File | undefined) {
+  async function pickFile(picked: File | undefined) {
     if (!picked) return;
-    const problem = checkMediaFile(
-      { mime: resolveMime(picked), sizeBytes: picked.size },
-      { maxVideoSeconds },
+    setChecking(true);
+    const problem = await checkLimits((current) =>
+      checkMediaFile(
+        { mime: resolveMime(picked), sizeBytes: picked.size },
+        current,
+      ),
     );
+    setChecking(false);
     setErrors((previous) => ({
       ...previous,
       attachment: problem ? [problem.message] : undefined,
@@ -114,24 +122,30 @@ export function WishForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    setPending(true);
+    setErrors({});
+    setFormError(null);
     const parsed = createWishSchema.safeParse({
       guestId: getGuestId(),
       guestName: getGuestName(),
       body,
       withAttachment: file !== null,
     });
-    if (!parsed.success) {
+    const tooLong = await checkLimits((current) =>
+      checkWishBody(body, current.wishMaxChars),
+    );
+    if (!parsed.success || tooLong) {
       const fieldErrors: FieldErrors = {};
-      for (const issue of parsed.error.issues) {
+      for (const issue of parsed.error?.issues ?? []) {
         const field = issue.path[0] as keyof FieldErrors;
         fieldErrors[field] = [...(fieldErrors[field] ?? []), issue.message];
       }
+      if (tooLong) fieldErrors.body = [tooLong];
       setErrors(fieldErrors);
+      setPending(false);
       return;
     }
 
-    setPending(true);
-    setFormError(null);
     try {
       const { wishId } = await createWish(token, parsed.data);
       if (file) {
@@ -149,7 +163,13 @@ export function WishForm({
       if (error instanceof ApiClientError && error.status === 401) {
         router.refresh();
       }
-      setFormError(errorMessage(error, "Nie udało się dodać wpisu."));
+      const message = errorMessage(error, "Nie udało się dodać wpisu.");
+      if (error instanceof ApiClientError && error.code === "WISH_TOO_LONG") {
+        setErrors({ body: [message] });
+        void refreshLimits();
+      } else {
+        setFormError(message);
+      }
       setPending(false);
     }
   }
@@ -164,12 +184,12 @@ export function WishForm({
           <span
             className={cn(
               "text-xs",
-              body.length > WISH_BODY_MAX_LENGTH
+              bodyLength > maxChars
                 ? "text-destructive"
                 : "text-muted-foreground",
             )}
           >
-            {body.length} / {WISH_BODY_MAX_LENGTH}
+            {bodyLength} / {maxChars}
           </span>
         </div>
         <Textarea
@@ -189,7 +209,7 @@ export function WishForm({
         <p className="text-sm font-medium">
           Zdjęcie lub film{" "}
           <span className="font-normal text-muted-foreground">
-            (opcjonalnie, film do {maxVideoSeconds} s)
+            (opcjonalnie, {describeUploadLimits(limits)})
           </span>
         </p>
         {file ? (
@@ -201,8 +221,9 @@ export function WishForm({
               type="file"
               accept="image/*,video/*"
               className="peer sr-only"
+              disabled={checking}
               onChange={(event) => {
-                pickFile(event.target.files?.[0]);
+                void pickFile(event.target.files?.[0]);
                 event.target.value = "";
               }}
             />
@@ -214,7 +235,7 @@ export function WishForm({
               )}
             >
               <ImagePlus aria-hidden />
-              Dodaj zdjęcie lub film
+              {checking ? "Sprawdzanie pliku…" : "Dodaj zdjęcie lub film"}
             </label>
           </>
         )}
@@ -223,7 +244,7 @@ export function WishForm({
 
       <div className="mt-auto flex flex-col gap-2 pt-2">
         <FormError>{formError}</FormError>
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" disabled={pending || checking}>
           {pending ? "Zapisywanie…" : "Dodaj wpis"}
         </Button>
         <p className="text-center text-xs text-muted-foreground">

@@ -73,6 +73,11 @@ export function isPending(item: UploadItem): boolean {
   return PENDING.has(item.status);
 }
 
+/** Plik, który przepadnie po zamknięciu strony: w kolejce albo czeka na „Ponów”. */
+export function isUnsent(item: UploadItem): boolean {
+  return isPending(item) || item.status === "failed";
+}
+
 export const UPLOAD_FAILED_MESSAGE =
   "Nie udało się wysłać pliku. Spróbuj ponownie.";
 

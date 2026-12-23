@@ -3,13 +3,7 @@ import type { MediaRecord } from "@/lib/db/schema";
 import { GUEST_NAME_MAX_LENGTH } from "@/lib/guest/identity";
 import type { UploadTarget } from "@/lib/storage/types";
 import { idSchema } from "./common";
-
-const MB = 1024 * 1024;
-
-const MEDIA_MAX_BYTES: Record<MediaRecord["kind"], number> = {
-  photo: 30 * MB,
-  video: 200 * MB,
-};
+import { MB, type UploadLimits } from "./limits";
 
 /** Obsługiwane typy MIME i rozszerzenie pliku w storage. */
 const MIME_TYPES = {
@@ -64,10 +58,15 @@ export type MediaCheckError = {
   message: string;
 };
 
+/** Odmowa przez limit wydarzenia, który organizator mógł właśnie zmienić. */
+export function isFileLimitError(code: string | undefined): boolean {
+  return code === "FILE_TOO_LARGE" || code === "VIDEO_TOO_LONG";
+}
+
 /** Wspólna walidacja pliku (przed wysłaniem w przeglądarce i w API). */
 export function checkMediaFile(
   file: { mime: MediaMime | null; sizeBytes: number; durationS?: number },
-  limits: { maxVideoSeconds: number },
+  limits: UploadLimits,
 ): MediaCheckError | null {
   if (!file.mime) {
     return {
@@ -76,11 +75,11 @@ export function checkMediaFile(
     };
   }
   const kind = mediaKind(file.mime);
-  const maxBytes = MEDIA_MAX_BYTES[kind];
-  if (file.sizeBytes > maxBytes) {
+  const maxMb = kind === "photo" ? limits.photoMb : limits.videoMb;
+  if (file.sizeBytes > maxMb * MB) {
     return {
       code: "FILE_TOO_LARGE",
-      message: `Plik jest za duży (maks. ${Math.round(maxBytes / MB)} MB).`,
+      message: `Plik jest za duży (maks. ${maxMb} MB).`,
     };
   }
   if (

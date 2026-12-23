@@ -6,6 +6,7 @@ import {
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
+import type { EventLimits } from "@/lib/validation/limits";
 
 export const EVENT_TYPES = [
   "wedding",
@@ -45,6 +46,11 @@ export const events = sqliteTable("events", {
   maxVideoSeconds: integer("max_video_seconds").notNull().default(60),
   passwordHash: text("password_hash"),
   /**
+   * JSON z limitami różnymi od domyślnych (null = domyślne); zwykły text,
+   * czytany przez `parseEventLimits`, żeby zły zapis nie psuł odczytu.
+   */
+  limits: text("limits"),
+  /**
    * Rośnie, gdy z list gości coś znika albo się zmienia (ukrycie, usunięcie,
    * edycja, podpisy autorów) — klient przeładowuje wtedy wczytany zakres.
    */
@@ -56,8 +62,12 @@ export const events = sqliteTable("events", {
  * Wydarzenie widziane przez aplikację: bez hasha hasła, który czytają tylko
  * `features/events/access.ts` i zapis hasła.
  */
-export type EventRecord = Omit<typeof events.$inferSelect, "passwordHash"> & {
+export type EventRecord = Omit<
+  typeof events.$inferSelect,
+  "passwordHash" | "limits"
+> & {
   hasPassword: boolean;
+  limits: EventLimits;
 };
 
 /** Próby wpisania hasła wydarzenia (tylko do limitu; wpisy żyją najwyżej 1 h). */

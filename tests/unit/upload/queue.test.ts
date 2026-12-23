@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  isUnsent,
   UploadError,
   UploadQueue,
   type ProcessContext,
@@ -238,5 +239,18 @@ describe("UploadQueue", () => {
     expect(statuses()).toEqual(["locked"]);
     queue.resume();
     expect(statuses()).toEqual(["preparing"]);
+  });
+});
+
+describe("isUnsent", () => {
+  it.each([
+    ["queued", true],
+    ["uploading", true],
+    ["locked", true],
+    ["failed", true],
+    ["rejected", false],
+    ["done", false],
+  ] as const)("%s: %s", (status, expected) => {
+    expect(isUnsent({ status } as UploadItem)).toBe(expected);
   });
 });

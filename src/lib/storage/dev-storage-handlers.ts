@@ -1,9 +1,15 @@
 import { apiError } from "@/lib/api/errors";
+import { LIMITS, MB } from "@/lib/validation/limits";
 import { storageKeySchema } from "@/lib/validation/storage";
 import type { StorageBucket } from "./types";
 
-/** Limit tylko dla lokalnego developmentu; docelowe limity są walidowane przy tworzeniu uploadu. */
-const DEV_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
+/**
+ * Limit tylko dla lokalnego developmentu: największy, jaki da się ustawić
+ * w wydarzeniu. Limity wydarzenia sprawdza rejestracja uploadu.
+ */
+const DEV_MAX_UPLOAD_BYTES = LIMITS.videoMb.max * MB;
+/** Większe pliki zapisujemy w częściach (R2 wymaga co najmniej 5 MB na część). */
+const DEV_PART_BYTES = 50 * MB;
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
 
 /** Inline wyświetlamy tylko zdjęcia i filmy (bez SVG); resztę wymuszamy jako pobranie. */
@@ -43,6 +49,38 @@ function devStorageHandler(handler: KeyHandler) {
   };
 }
 
+/**
+ * Zapis w lokalnym buckecie. W `next dev` binding R2 jest za proxy Wranglera,
+ * które bufor zamienia w napis i pada od ok. 380 MB — stąd części.
+ */
+async function store(
+  bucket: StorageBucket,
+  key: string,
+  body: Blob,
+  contentType: string,
+): Promise<void> {
+  const options = { httpMetadata: { contentType } };
+  if (body.size <= DEV_PART_BYTES) {
+    await bucket.put(key, await body.arrayBuffer(), options);
+    return;
+  }
+  const upload = await bucket.createMultipartUpload(key, options);
+  try {
+    const parts = [];
+    for (let start = 0; start < body.size; start += DEV_PART_BYTES) {
+      const part = body.slice(start, start + DEV_PART_BYTES);
+      parts.push(
+        await upload.uploadPart(parts.length + 1, await part.arrayBuffer()),
+      );
+    }
+    await upload.complete(parts);
+  } catch (error) {
+    // Niedokończone części nie mogą zostać w buckecie; liczy się pierwszy błąd.
+    await upload.abort().catch(() => {});
+    throw error;
+  }
+}
+
 /** Content-Disposition z bezpieczną nazwą ASCII i pełną nazwą UTF-8 (RFC 6266). */
 function attachmentHeader(filename: string): string {
   const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
@@ -56,17 +94,17 @@ export const handleDevStoragePut = devStorageHandler(
       return apiError(413, "FILE_TOO_LARGE", "Plik jest za duży.");
     }
 
-    const body = await request.arrayBuffer();
-    if (body.byteLength === 0) {
+    const body = await request.blob();
+    if (body.size === 0) {
       return apiError(400, "EMPTY_FILE", "Plik jest pusty.");
     }
-    if (body.byteLength > DEV_MAX_UPLOAD_BYTES) {
+    if (body.size > DEV_MAX_UPLOAD_BYTES) {
       return apiError(413, "FILE_TOO_LARGE", "Plik jest za duży.");
     }
 
     const contentType =
       request.headers.get("content-type") ?? DEFAULT_CONTENT_TYPE;
-    await bucket.put(key, body, { httpMetadata: { contentType } });
+    await store(bucket, key, body, contentType);
     return new Response(null, { status: 200 });
   },
 );

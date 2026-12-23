@@ -35,18 +35,36 @@ Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem,
 
 ## 2. Limity i założenia techniczne
 
-| Parametr           | Wartość                                                                                                                       |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Zdjęcia            | JPEG, PNG, HEIC/HEIF, WebP; max 30 MB oryginał                                                                                |
-| Filmy              | MP4, MOV; max 60 s (konfigurowalne per wydarzenie), max 200 MB                                                                |
-| Miniatura          | JPEG (jakość 0.8), dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce                                                   |
-| Upload             | presigned PUT do R2, max 3 równoległe, retry z backoffem (1s, 3s, 10s, 30s)                                                   |
-| Galeria            | polling co 15 s, paginacja kursorowa po 60 elementów                                                                          |
-| Pobieranie mobile  | Web Share API w paczkach po max 15 plików                                                                                     |
-| Pobieranie desktop | ZIP w przeglądarce (`client-zip`, bez kompresji), max ~2 GB na paczkę                                                         |
-| Wpis w księdze     | tekst 1–1000 znaków, max 1 załącznik (zdjęcie lub film, te same limity co w galerii); edycja/usunięcie przez autora do 15 min |
-| Linki do plików    | presigned GET, ważne 1 h, z `response-content-disposition`                                                                    |
-| Koszt docelowy     | R2: 10 GB gratis, potem ~$0.015/GB-mies.; egress darmowy                                                                      |
+### Limity ustawiane w panelu (osobno dla każdego wydarzenia)
+
+Źródło: `src/lib/validation/limits.ts`. Zmiana działa od razu; istniejące pliki i wpisy zostają, a plik już przesłany przed zmianą zostaje potwierdzony.
+
+| Pole                    | Co ogranicza                               | Domyślnie | Zakres    |
+| ----------------------- | ------------------------------------------ | --------- | --------- |
+| `photoMb`               | rozmiar zdjęcia (MB)                       | 30        | 1–100     |
+| `videoMb`               | rozmiar filmu (MB)                         | 200       | 10–500    |
+| `maxVideoSeconds`       | długość filmu (s)                          | 60        | 5–600     |
+| `uploadsPerGuestHour`   | pliki od gościa na godzinę, w wydarzeniu   | 300       | 10–2000   |
+| `uploadsPerNetworkHour` | pliki z jednej sieci na godzinę (≥ gościa) | 3000      | 100–10000 |
+| `wishesPerGuestHour`    | wpisy od gościa na godzinę, w wydarzeniu   | 30        | 1–200     |
+| `wishMaxChars`          | długość wpisu (starszy można edytować)     | 1000      | 100–2000  |
+| `sharePackFiles`        | pliki w paczce „Zapisz w telefonie”        | 15        | 1–50      |
+| `sharePackMb`           | rozmiar paczki „Zapisz w telefonie” (MB)   | 300       | 50–500    |
+| `zipPackMb`             | rozmiar części ZIP na komputerze (MB)      | 2048      | 100–4000  |
+
+### Stałe założenia
+
+| Parametr        | Wartość                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| Zdjęcia         | JPEG, PNG, HEIC/HEIF, WebP                                                                    |
+| Filmy           | MP4, MOV                                                                                      |
+| Miniatura       | JPEG (jakość 0.8), dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce                   |
+| Upload          | presigned PUT do R2, max 3 równoległe, retry z backoffem (1s, 3s, 10s, 30s)                   |
+| Galeria         | polling co 15 s, paginacja kursorowa po 60 elementów                                          |
+| Pobieranie      | telefon: Web Share API w paczkach; komputer: ZIP w przeglądarce (`client-zip`, bez kompresji) |
+| Wpis w księdze  | max 1 załącznik (zdjęcie lub film, te same limity co w galerii); edycja/usunięcie do 15 min   |
+| Linki do plików | presigned GET, ważne 1 h, z `response-content-disposition`                                    |
+| Koszt docelowy  | R2: 10 GB gratis, potem ~$0.015/GB-mies.; egress darmowy                                      |
 
 ---
 
@@ -90,23 +108,24 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 
 ### `events`
 
-| kolumna           | typ          | uwagi                                                |
-| ----------------- | ------------ | ---------------------------------------------------- |
-| id                | text PK      | uuid                                                 |
-| slug              | text         | z nazwy, tylko kosmetyczny                           |
-| token             | text unique  | 10 znaków base36, lookup po tokenie                  |
-| name              | text         | wyświetlana gościom                                  |
-| type              | text         | wedding / birthday / christening / corporate / other |
-| event_date        | text         | ISO date                                             |
-| status            | text         | draft / active / closed                              |
-| upload_closes_at  | integer null | unix ms; po tym czasie upload zablokowany            |
-| allow_download    | integer      | bool, domyślnie 1                                    |
-| require_approval  | integer      | bool, domyślnie 0                                    |
-| show_author       | integer      | bool, domyślnie 1                                    |
-| max_video_seconds | integer      | domyślnie 60                                         |
-| password_hash     | text null    | opcjonalne hasło wydarzenia (PBKDF2), patrz Faza 5b  |
-| created_at        | integer      | unix ms                                              |
-| content_revision  | integer      | rośnie, gdy z list gości coś znika lub się zmienia   |
+| kolumna           | typ          | uwagi                                                  |
+| ----------------- | ------------ | ------------------------------------------------------ |
+| id                | text PK      | uuid                                                   |
+| slug              | text         | z nazwy, tylko kosmetyczny                             |
+| token             | text unique  | 10 znaków base36, lookup po tokenie                    |
+| name              | text         | wyświetlana gościom                                    |
+| type              | text         | wedding / birthday / christening / corporate / other   |
+| event_date        | text         | ISO date                                               |
+| status            | text         | draft / active / closed                                |
+| upload_closes_at  | integer null | unix ms; po tym czasie upload zablokowany              |
+| allow_download    | integer      | bool, domyślnie 1                                      |
+| require_approval  | integer      | bool, domyślnie 0                                      |
+| show_author       | integer      | bool, domyślnie 1                                      |
+| max_video_seconds | integer      | domyślnie 60                                           |
+| limits            | text null    | JSON tylko z limitami różnymi od domyślnych (sekcja 2) |
+| password_hash     | text null    | opcjonalne hasło wydarzenia (PBKDF2), patrz Faza 5b    |
+| created_at        | integer      | unix ms                                                |
+| content_revision  | integer      | rośnie, gdy z list gości coś znika lub się zmienia     |
 
 ### `media`
 
@@ -129,16 +148,16 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 
 ### `wishes` (księga gości)
 
-| kolumna                | typ          | uwagi                                  |
-| ---------------------- | ------------ | -------------------------------------- |
-| id                     | text PK      | uuid                                   |
-| event_id               | text FK      | index (event_id, published_at)         |
-| guest_id               | text         | autor (uuid z localStorage)            |
-| guest_name             | text         | wymagane przy wpisie                   |
-| body                   | text         | 1–1000 znaków, czysty tekst (bez HTML) |
-| status                 | text         | draft / pending / visible / hidden     |
-| created_at, updated_at | integer      |                                        |
-| published_at           | integer null | moment publikacji (kursor listy)       |
+| kolumna                | typ          | uwagi                                                |
+| ---------------------- | ------------ | ---------------------------------------------------- |
+| id                     | text PK      | uuid                                                 |
+| event_id               | text FK      | index (event_id, published_at)                       |
+| guest_id               | text         | autor (uuid z localStorage)                          |
+| guest_name             | text         | wymagane przy wpisie                                 |
+| body                   | text         | czysty tekst (bez HTML), limit wydarzenia (max 2000) |
+| status                 | text         | draft / pending / visible / hidden                   |
+| created_at, updated_at | integer      |                                                      |
+| published_at           | integer null | moment publikacji (kursor listy)                     |
 
 ### `password_attempts`
 
@@ -168,6 +187,7 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 | GET            | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów                                                       |
 | DELETE         | `/media/:id`              | tylko gdy `guestId` się zgadza                                                                        |
 | POST           | `/downloads`              | `{ mediaIds (max 100) }` → linki `attachment` z nazwami + `missingIds`; 403 `DOWNLOAD_DISABLED`       |
+| GET            | `/limits`                 | aktualne limity pliku i długość wpisu (`no-store`)                                                    |
 | GET            | `/wishes?cursor`          | lista wpisów z presigned URL-ami załączników                                                          |
 | POST           | `/wishes`                 | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
 | POST           | `/wishes/:id/publish`     | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
@@ -189,7 +209,7 @@ Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każ
 | DELETE         | `/media/:id`                | usuwa wiersz i oba obiekty z R2             |
 | GET            | `/events/:id/wishes?status` | wpisy do moderacji                          |
 | PATCH / DELETE | `/wishes/:id`               | ukryj / pokaż / usuń (z załącznikiem)       |
-| GET            | `/events/:id/guestbook.pdf` | eksport księgi (patrz Faza 6)               |
+| GET            | `/events/:id/guestbook.pdf` | eksport księgi (patrz Faza 6c)              |
 | GET            | `/events/:id/usage`         | suma bajtów, liczby, szacowany koszt        |
 
 Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`, `EDIT_WINDOW_CLOSED`, `EVENT_NOT_FOUND`, `UPLOAD_CLOSED`, `FILE_TOO_LARGE`, `VIDEO_TOO_LONG`, `UNSUPPORTED_TYPE`, `RATE_LIMITED`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`.
@@ -317,16 +337,38 @@ Znane ograniczenie limitu prób: po 60 błędnych próbach z jednej sieci (np. W
 
 Stare próby nie są czyszczone w tle: wpisy starsze niż 1 h znikają dopiero przy następnej próbie wpisania hasła.
 
-### Faza 6 — Eksport całego wydarzenia
+### Faza 6a — Limity w ustawieniach
 
-- [ ] Decyzja: (a) skrypt admina `scripts/export-event.ts` pobiera wszystko z R2 i tworzy paczki ZIP ≤ 2 GB wrzucane do `events/<id>/exports/`, albo (b) ZIP strumieniowany w przeglądarce partiami
+- [x] `events.limits` (migracja `0006_events_limits`) i wspólne źródło limitów (`lib/validation/limits.ts`)
+- [x] Ustawienia: zwijane sekcje „Limity dodawania” i „Limity pobierania”, opisy, ostrzeżenia, „Przywróć domyślne”
+- [x] Serwer egzekwuje limity wydarzenia; limity godzinowe liczone w obrębie wydarzenia
+- [x] Otwarta karta gościa: po odmowie przez limit pobiera aktualne wartości; paczki pobierania dostają je z `/downloads`
+
+**Gotowe gdy:** zmiana limitu w panelu działa u gościa bez ręcznego odświeżania. ✅ Testy e2e (`tests/e2e/limits.spec.ts`).
+
+Jak to działa: otwarta karta pobiera limity zwykłym `fetch` z `GET /api/e/:token/limits` (przed lokalną odmową, po odmowie serwera i przy wejściu na formularz wpisu). Nieudane pobranie zostawia stare wartości i nie przeładowuje strony.
+
+Po obniżeniu limitu kończy się jeszcze plik już przesłany (brakuje tylko potwierdzenia). Ponowienie zerwanej wysyłki rejestruje plik od nowa i podlega nowemu limitowi.
+
+Lokalnie: plik 500 MB przechodzi na `next dev` i na workerze; endpoint `/api/dev-storage` zapisuje duże pliki w częściach.
+
+### Faza 6b — Eksport całego wydarzenia (ZIP w przeglądarce)
+
+Decyzja: wariant (b), ZIP strumieniowany w przeglądarce partiami.
+
 - [ ] Przycisk „Pobierz całe wydarzenie” pokazuje listę paczek
-- [ ] Eksport księgi gości do PDF: strona tytułowa (nazwa, data), wpisy chronologicznie, zdjęcia z załączników; filmy jako klatka + krótki link/QR do filmu w galerii. Wariant: strona `/admin/events/[id]/guestbook/print` z CSS print (A5) → „Zapisz jako PDF”
 - [ ] Załączniki wpisów w paczce ZIP w osobnym folderze `ksiega-gosci/`
       **Gotowe gdy:** paczki całego wydarzenia pobierają się na komputerze.
 
+### Faza 6c — Księga do druku
+
+- [ ] Strona `/admin/events/[id]/guestbook/print` z CSS print (A5) → „Zapisz jako PDF”: strona tytułowa (nazwa, data), wpisy chronologicznie, zdjęcia z załączników
+- [ ] Filmy jako klatka + krótki link/QR do strony wpisu z filmem
+      **Gotowe gdy:** księga zapisuje się do PDF na komputerze, a QR otwiera film.
+
 ### Faza 7 — Hardening i pilot
 
+- [ ] Trwała kolejka wysyłania: pliki czekające na wysłanie (i niewysłany wpis) przetrwają przeładowanie strony, np. w IndexedDB. Dziś żyją tylko w pamięci karty, a Next przy nieudanym przejściu lub odświeżeniu na zerwanym łączu przeładowuje całą stronę
 - [ ] Testy e2e głównych flow na profilach mobilnych
 - [ ] Audyt dostępności (axe w Playwright)
 - [ ] Polityka prywatności / informacja dla gości (RODO): gdzie trafiają pliki, jak długo, jak usunąć
@@ -359,7 +401,7 @@ Stare próby nie są czyszczone w tle: wpisy starsze niż 1 h znikają dopiero p
 
 - [ ] Kolor akcentu (obecnie `#2F4A3A`)
 - [ ] Domena
-- [ ] Eksport całości: wariant (a) czy (b)
+- [x] Eksport całości: wariant (b), ZIP w przeglądarce (Faza 6b)
 - [ ] Jak długo trzymać pliki po wydarzeniu (propozycja: 6 miesięcy, potem archiwum lokalne i usunięcie z R2)
 - [ ] Księga gości: czy wpisy pokazywać też w pokazie slajdów (jeśli pokaz wejdzie do zakresu)
 - [ ] Czy filmy powyżej limitu odrzucać, czy pozwolić przyciąć w przeglądarce (trudne, raczej odrzucać z jasnym komunikatem)
@@ -371,7 +413,7 @@ Stare próby nie są czyszczone w tle: wpisy starsze niż 1 h znikają dopiero p
 | Problemy integracji z Cloudflare wychodzą późno (Faza 8) | `StorageAdapter` z testami kontraktowymi, kod od początku pod runtime Workers, zapas czasu przed pilotem |
 | Słaby internet na sali                                   | kolejka + retry, małe miniatury, test na miejscu, ew. Wi-Fi dla gości                                    |
 | HEIC na Androidzie/Chrome                                | brak miniatury → placeholder; oryginał zawsze zapisany                                                   |
-| Duże filmy 4K                                            | limit 60 s / 200 MB walidowany przed wysłaniem                                                           |
+| Duże filmy 4K                                            | limit długości i rozmiaru (domyślnie 60 s / 200 MB) walidowany przed wysłaniem                           |
 | Koszty                                                   | limity + alert budżetowy, usuwanie po 6 mies.                                                            |
 | Wyciek linku                                             | token w linku, rotacja, opcjonalne hasło                                                                 |
 | Limity Web Share na iOS                                  | paczki po 15, dwa kroki z gestem użytkownika                                                             |

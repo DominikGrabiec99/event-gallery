@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createPanelEvent } from "../helpers/admin-events";
+import {
+  createPanelEvent,
+  openLimits,
+  saveSettings,
+} from "../helpers/admin-events";
 import {
   finishUpload,
   openGuest,
@@ -13,18 +17,6 @@ import {
 async function openModeration(page: Page, panel: string, query = "") {
   await page.goto(`${panel}/moderation${query}`);
   await page.waitForLoadState("networkidle");
-}
-
-async function saveSettings(
-  page: Page,
-  panel: string,
-  change: () => Promise<void>,
-) {
-  await page.goto(`${panel}/settings`);
-  await page.waitForLoadState("networkidle");
-  await change();
-  await page.getByRole("button", { name: "Zapisz ustawienia" }).click();
-  await expect(page.getByText("Zapisano ustawienia.")).toBeVisible();
 }
 
 /** Akcja moderacji na pierwszym pliku z listy. */
@@ -212,6 +204,7 @@ test("ustawienia: nazwa bez zmiany linku, zamknięcie, księga i pobieranie", as
     await page.getByLabel(/Zamknij wysyłanie/).fill("2020-01-01T10:00");
     await expect(page.getByText(/Ta data już minęła/)).toBeVisible();
     await page.getByLabel("Goście mogą pobierać pliki").uncheck();
+    await openLimits(page, "Limity dodawania");
     await page.getByLabel("Limit długości filmu (sekundy)").fill("90");
   });
 

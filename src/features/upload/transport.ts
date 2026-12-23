@@ -5,10 +5,12 @@ import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import type { UploadTarget } from "@/lib/storage/types";
 import {
   checkMediaFile,
+  isFileLimitError,
   mediaKind,
   type MediaMime,
   type UploadTargetsResponse,
 } from "@/lib/validation/media";
+import type { LimitsStore } from "./limits-store";
 import { inspectMedia, type MediaInfo } from "./media-info";
 import {
   UPLOAD_FAILED_MESSAGE,
@@ -112,7 +114,8 @@ function putWithProgress(
  */
 export function createUploadProcessor(options: {
   token: string;
-  maxVideoSeconds: number;
+  /** Organizator może zmienić limity w trakcie. */
+  limits: Pick<LimitsStore, "check" | "refresh">;
 }) {
   const inspected = new WeakMap<File, Promise<MediaInfo>>();
   const uploadedMediaIds = new WeakMap<File, string>();
@@ -156,9 +159,11 @@ export function createUploadProcessor(options: {
       context.setThumbUrl(URL.createObjectURL(info.thumb));
     }
 
-    const problem = checkMediaFile(
-      { mime, sizeBytes: file.size, durationS: info.durationS },
-      { maxVideoSeconds: options.maxVideoSeconds },
+    const problem = await options.limits.check((limits) =>
+      checkMediaFile(
+        { mime, sizeBytes: file.size, durationS: info.durationS },
+        limits,
+      ),
     );
     if (problem) throw new UploadError(problem.message, false);
 
@@ -172,6 +177,12 @@ export function createUploadProcessor(options: {
       guestName: getGuestName() || undefined,
       thumbSizeBytes: info.thumb?.size,
       wishId: item.payload.wishId,
+    }).catch((error: unknown) => {
+      // Limit obniżono po wczytaniu strony: pobieramy go dla opisów i kolejnych plików.
+      if (error instanceof UploadApiError && isFileLimitError(error.code)) {
+        void options.limits.refresh();
+      }
+      throw error;
     });
     context.onProgress(PROGRESS.registered);
 

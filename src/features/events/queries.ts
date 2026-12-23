@@ -2,14 +2,21 @@ import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { events, type EventRecord } from "@/lib/db/schema";
 import type { CreateEventInput, EventSettings } from "@/lib/validation/events";
+import {
+  parseEventLimits,
+  serializeEventLimits,
+  splitLimits,
+} from "@/lib/validation/limits";
 import { generateToken, slugify } from "./ref";
 
-const { passwordHash, ...publicColumns } = getTableColumns(events);
+const { passwordHash, limits, ...publicColumns } = getTableColumns(events);
 
 /** Kolumny `EventRecord` — każdy odczyt wydarzenia bierze właśnie te. */
 export const eventColumns = {
   ...publicColumns,
   hasPassword: sql<boolean>`${passwordHash} is not null`.mapWith(Boolean),
+  // `coalesce`, bo Drizzle nie wywołuje `mapWith` dla null.
+  limits: sql`coalesce(${limits}, '')`.mapWith(parseEventLimits),
 };
 
 export function listEvents(db: Db): Promise<EventRecord[]> {
@@ -62,12 +69,14 @@ export async function activateEvent(db: Db, id: string): Promise<void> {
 /** Zapisuje ustawienia; slug i token (link gościa) zostają bez zmian. */
 export async function updateEventSettings(
   db: Db,
-  { id, eventDate, ...settings }: EventSettings,
+  { id, eventDate, ...input }: EventSettings,
 ): Promise<void> {
+  const { limits, rest: settings } = splitLimits(input);
   await db
     .update(events)
     .set({
       ...settings,
+      limits: serializeEventLimits(limits),
       eventDate: eventDate ?? null,
       // Zmiana podpisów autorów dotyczy już wczytanych list gości.
       contentRevision: sql`${events.contentRevision} + (${events.showAuthor} <> ${settings.showAuthor ? 1 : 0})`,

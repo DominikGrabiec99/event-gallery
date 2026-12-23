@@ -1,13 +1,23 @@
+import { MB, type DownloadLimits } from "@/lib/validation/limits";
+import type { DownloadMode } from "./capabilities";
+
 export type PackLimits = { maxFiles: number; maxBytes: number };
 
-const MB = 1024 * 1024;
-
-export const PACK_LIMITS = {
-  // Arkusz udostępniania (zwłaszcza iOS) źle znosi duże paczki, a pliki siedzą w pamięci.
-  share: { maxFiles: 15, maxBytes: 300 * MB },
-  zip: { maxFiles: Infinity, maxBytes: 2048 * MB },
-  anchor: { maxFiles: Infinity, maxBytes: Infinity },
-} as const satisfies Record<string, PackLimits>;
+/** Limity paczek dla sposobu zapisu; wartości pochodzą z ustawień wydarzenia. */
+export function packLimits(
+  mode: DownloadMode,
+  { sharePackFiles, sharePackMb, zipPackMb }: DownloadLimits,
+): PackLimits {
+  switch (mode) {
+    case "share":
+      // Pliki siedzą w pamięci telefonu, a arkusz udostępniania źle znosi duże paczki.
+      return { maxFiles: sharePackFiles, maxBytes: sharePackMb * MB };
+    case "zip":
+      return { maxFiles: Infinity, maxBytes: zipPackMb * MB };
+    case "anchor":
+      return { maxFiles: Infinity, maxBytes: Infinity };
+  }
+}
 
 /** Dzieli pliki na paczki z zachowaniem kolejności; plik ponad limit idzie sam. */
 export function splitIntoPacks<T extends { sizeBytes: number }>(

@@ -1,3 +1,4 @@
+import { LIMIT_NAMES, LIMITS } from "@/lib/validation/limits";
 import { describe, expect, it } from "vitest";
 import { expectRejectedField } from "../../helpers/schema";
 import {
@@ -11,6 +12,10 @@ const valid = {
   eventDate: "2028-06-17",
   intent: "active",
 };
+
+const defaultLimitFields = Object.fromEntries(
+  LIMIT_NAMES.map((name) => [name, String(LIMITS[name].default)]),
+);
 
 describe("createEventSchema", () => {
   it("akceptuje poprawne dane i przycina nazwę", () => {
@@ -62,7 +67,7 @@ describe("eventSettingsSchema", () => {
     eventDate: "",
     status: "active",
     uploadClosesAt: "",
-    maxVideoSeconds: "60",
+    ...defaultLimitFields,
     showAuthor: "on",
   };
 
@@ -90,12 +95,48 @@ describe("eventSettingsSchema", () => {
     ["uploadClosesAt", "2028-13-01T10:00"],
     ["status", "archived"],
     ["name", "A"],
+    ["photoMb", "101"],
+    ["videoMb", "501"],
+    ["wishMaxChars", "99"],
+    ["sharePackFiles", "0"],
+    ["zipPackMb", ""],
   ])("odrzuca %s=%j", (field, value) => {
     expectRejectedField(
       eventSettingsSchema,
       { ...valid, [field]: value },
       field,
     );
+  });
+});
+
+describe("limit sieci i gościa", () => {
+  const base = {
+    id: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    name: "Wesele",
+    type: "wedding",
+    eventDate: "",
+    status: "active",
+    uploadClosesAt: "",
+    ...defaultLimitFields,
+  };
+  const parse = (guest: string, network: string) =>
+    eventSettingsSchema.safeParse({
+      ...base,
+      uploadsPerGuestHour: guest,
+      uploadsPerNetworkHour: network,
+    });
+
+  it("sieć równa gościowi jest dozwolona", () => {
+    expect(parse("500", "500").success).toBe(true);
+  });
+
+  it("niższy limit sieci to błąd przy polu sieci", () => {
+    expect(parse("501", "500").error?.issues).toMatchObject([
+      {
+        path: ["uploadsPerNetworkHour"],
+        message: "Limit sieci nie może być niższy niż limit na gościa.",
+      },
+    ]);
   });
 });
 

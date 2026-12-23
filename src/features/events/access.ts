@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { hashNetwork } from "@/lib/api/network";
 import type { Db } from "@/lib/db/client";
 import { events, type EventRecord } from "@/lib/db/schema";
+import { guestLimits, type GuestLimits } from "@/lib/validation/limits";
 import { releaseAttempt, reserveAttempt } from "./attempts";
 import {
   accessCookieName,
@@ -17,10 +18,9 @@ import {
 import { eventColumns } from "./queries";
 
 /** Tyle o wydarzeniu wolno pokazać komuś, kto nie podał hasła. */
-type LockedEvent = Pick<
-  EventRecord,
-  "token" | "name" | "type" | "maxVideoSeconds"
->;
+type LockedEvent = Pick<EventRecord, "token" | "name" | "type"> & {
+  limits: GuestLimits;
+};
 
 export type GuestAccess =
   | { status: "missing" }
@@ -55,10 +55,15 @@ export async function resolveGuestAccess(
   ) {
     return { status: "open", event };
   }
-  const { name, type, maxVideoSeconds } = event;
+  const { name, type } = event;
   return {
     status: "locked",
-    event: { token: event.token, name, type, maxVideoSeconds },
+    event: {
+      token: event.token,
+      name,
+      type,
+      limits: guestLimits(event),
+    },
   };
 }
 

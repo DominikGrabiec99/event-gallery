@@ -11,13 +11,22 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
+import { fetchGuestLimits } from "@/features/events/api-client";
+import type { GuestLimits } from "@/lib/validation/limits";
 import { checkMediaFile, resolveMime } from "@/lib/validation/media";
-import { isPending, UploadQueue, type UploadItem } from "./queue";
+import { createLimitsStore, type LimitsStore } from "./limits-store";
+import { isPending, isUnsent, UploadQueue, type UploadItem } from "./queue";
 import { createUploadProcessor, type UploadPayload } from "./transport";
 
 type UploadsValue = {
   items: readonly UploadItem<UploadPayload>[];
   uploadOpen: boolean;
+  /** Aktualne limity wydarzenia. */
+  limits: GuestLimits;
+  /** Pobiera limity z serwera; błąd zostawia dotychczasowe. */
+  refreshLimits: LimitsStore["refresh"];
+  /** Sprawdza według limitów, a przed odmową pobiera świeże. */
+  checkLimits: LimitsStore["check"];
   addFiles(files: Iterable<File>, options?: { wishId?: string }): void;
   retry(id: string): void;
   remove(id: string): void;
@@ -30,15 +39,20 @@ type UploadsValue = {
 const UploadsContext = createContext<UploadsValue | null>(null);
 const EMPTY: readonly UploadItem<UploadPayload>[] = [];
 
-function createQueue(token: string, maxVideoSeconds: number) {
-  return new UploadQueue<UploadPayload>({
-    process: createUploadProcessor({ token, maxVideoSeconds }),
+/** Kolejka i limity, z których jej procesor czyta przy każdym pliku. */
+function createUploads(token: string, initialLimits: GuestLimits) {
+  const limitsStore = createLimitsStore(initialLimits, () =>
+    fetchGuestLimits(token),
+  );
+  const queue = new UploadQueue<UploadPayload>({
+    process: createUploadProcessor({ token, limits: limitsStore }),
     isOnline: () => typeof navigator === "undefined" || navigator.onLine,
     schedule: (callback, delayMs) => {
       const timer = setTimeout(callback, delayMs);
       return () => clearTimeout(timer);
     },
   });
+  return { queue, limitsStore };
 }
 
 /**
@@ -47,22 +61,31 @@ function createQueue(token: string, maxVideoSeconds: number) {
  */
 export function UploadProvider({
   token,
-  maxVideoSeconds,
+  limits: serverLimits,
   uploadOpen,
   children,
 }: {
   token: string;
-  maxVideoSeconds: number;
+  limits: GuestLimits;
   uploadOpen: boolean;
   children: React.ReactNode;
 }) {
-  const [queue] = useState(() => createQueue(token, maxVideoSeconds));
+  const [{ queue, limitsStore }] = useState(() =>
+    createUploads(token, serverLimits),
+  );
+  // Nowe propsy = serwer wyrenderował layout ponownie.
+  useEffect(() => limitsStore.set(serverLimits), [limitsStore, serverLimits]);
+  const limits = useSyncExternalStore(
+    limitsStore.subscribe,
+    limitsStore.get,
+    () => serverLimits,
+  );
   const items = useSyncExternalStore(
     queue.subscribe,
     queue.getSnapshot,
     () => EMPTY,
   );
-  const hasPending = items.some(isPending);
+  const hasUnsent = items.some(isUnsent);
   const waitsForPassword = items.some((item) => item.status === "locked");
   const router = useRouter();
   const unlock = useCallback(() => queue.unlock(), [queue]);
@@ -84,18 +107,19 @@ export function UploadProvider({
     };
   }, [queue]);
 
-  // Ostrzeżenie przed zamknięciem karty, gdy pliki jeszcze się wysyłają.
-  useBeforeUnloadWarning(hasPending);
+  // Ostrzeżenie przed zamknięciem karty, gdy są niewysłane pliki.
+  useBeforeUnloadWarning(hasUnsent);
 
   const addFiles = useCallback(
     (files: Iterable<File>, options?: { wishId?: string }) => {
       queue.add(
         [...files].map((file) => {
           const mime = resolveMime(file);
-          const problem = checkMediaFile(
-            { mime, sizeBytes: file.size },
-            { maxVideoSeconds },
-          );
+          // Od razu odpada tylko zły format; limity sprawdza procesor,
+          // który przed odmową może je pobrać na nowo.
+          const problem = mime
+            ? null
+            : checkMediaFile({ mime, sizeBytes: file.size }, limitsStore.get());
           return {
             name: file.name,
             sizeBytes: file.size,
@@ -105,13 +129,16 @@ export function UploadProvider({
         }),
       );
     },
-    [queue, maxVideoSeconds],
+    [queue, limitsStore],
   );
 
   const value = useMemo<UploadsValue>(
     () => ({
       items,
       uploadOpen,
+      limits,
+      refreshLimits: limitsStore.refresh,
+      checkLimits: limitsStore.check,
       addFiles,
       unlock,
       resume,
@@ -124,7 +151,7 @@ export function UploadProvider({
         if (thumbUrl) URL.revokeObjectURL(thumbUrl);
       },
     }),
-    [items, uploadOpen, addFiles, unlock, resume, queue],
+    [items, uploadOpen, limits, limitsStore, addFiles, unlock, resume, queue],
   );
 
   return (

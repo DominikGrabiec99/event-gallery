@@ -119,6 +119,8 @@ tests/
 - Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
 - Każda zmiana, przez którą treść znika lub zmienia się u gości (ukrycie, usunięcie, edycja), podbija `events.content_revision` w tym samym `db.batch`; inaczej otwarte galerie jej nie zauważą.
 - Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent`, nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
+- Limity dodawania i pobierania (domyślne, zakresy) mają jedno źródło: `src/lib/validation/limits.ts`; wartości wydarzenia czytaj z `event.limits`, nie wpisuj ich na sztywno.
+- Nie wołaj `router.refresh()` w tle, gdy gość może mieć niewysłane pliki: na zerwanym łączu przeładowuje stronę i kasuje kolejkę. Dane pobieraj przez `apiFetch`.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

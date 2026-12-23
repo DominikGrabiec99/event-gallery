@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   handleDevStorageGet,
   handleDevStoragePut,
@@ -82,10 +82,42 @@ describe("dev-storage handlers", () => {
       new Request(`${BASE}/${KEY.join("/")}`, {
         method: "PUT",
         body: "x",
-        headers: { "content-length": String(300 * 1024 * 1024) },
+        headers: { "content-length": String(500 * 1024 * 1024 + 1) },
       }),
     );
     expect(put.status).toBe(413);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it("duży plik zapisuje w częściach bez zmiany treści", async () => {
+    const data = new Uint8Array(50 * 1024 * 1024 + 3);
+    data.set([1, 2, 3], data.length - 3);
+    const put = await handleDevStoragePut(bucket, KEY, putRequest(data));
+    expect(put.status).toBe(200);
+    const stored = bucket.objects.get(KEY.join("/"))!;
+    expect(stored.contentType).toBe("image/jpeg");
+    expect(stored.data.byteLength).toBe(data.length);
+    expect([...new Uint8Array(stored.data.slice(-3))]).toEqual([1, 2, 3]);
+  });
+
+  it("po błędzie części porzuca zapis i nie zostawia pliku", async () => {
+    const abort = vi.fn(async () => {});
+    vi.spyOn(bucket, "createMultipartUpload").mockResolvedValue({
+      uploadPart: async () => {
+        throw new Error("brak miejsca");
+      },
+      complete: async () => null,
+      abort,
+    });
+
+    await expect(
+      handleDevStoragePut(
+        bucket,
+        KEY,
+        putRequest(new Uint8Array(50 * 1024 * 1024 + 1)),
+      ),
+    ).rejects.toThrow("brak miejsca");
+    expect(abort).toHaveBeenCalledOnce();
     expect(bucket.objects.size).toBe(0);
   });
 

@@ -92,7 +92,12 @@ describe("resolveGuestAccess", () => {
         token: event.token,
         name: event.name,
         type: event.type,
-        maxVideoSeconds: event.maxVideoSeconds,
+        limits: {
+          photoMb: 30,
+          videoMb: 200,
+          maxVideoSeconds: 60,
+          wishMaxChars: 1000,
+        },
       },
     });
   });

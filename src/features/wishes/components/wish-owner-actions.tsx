@@ -15,8 +15,14 @@ import {
 import { FormError } from "@/components/ui/field-error";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useUploads } from "@/features/upload/upload-context";
+import { ApiClientError } from "@/lib/api/client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
-import { updateWishSchema, type WishItem } from "@/lib/validation/wishes";
+import {
+  checkWishBody,
+  updateWishSchema,
+  type WishItem,
+} from "@/lib/validation/wishes";
 import { DeleteWishButton } from "./delete-wish-button";
 
 function EditWishDialog({
@@ -30,13 +36,27 @@ function EditWishDialog({
   const [body, setBody] = useState(wish.body);
   const { busy, error, setError, run } = useAsyncAction();
 
+  const { checkLimits, refreshLimits } = useUploads();
+
   async function save() {
-    const parsed = updateWishSchema.shape.body.safeParse(body);
-    if (!parsed.success) {
-      setError(parsed.error.issues[0].message);
-      return;
-    }
-    if (await run(() => onSave(parsed.data))) setOpen(false);
+    const saved = await run(async () => {
+      // Jak na serwerze: starszy, dłuższy wpis można poprawiać bez wydłużania.
+      const tooLong = await checkLimits((limits) =>
+        checkWishBody(body, Math.max(limits.wishMaxChars, wish.body.length)),
+      );
+      if (tooLong) throw new Error(tooLong);
+      const parsed = updateWishSchema.shape.body.safeParse(body);
+      if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+      try {
+        await onSave(parsed.data);
+      } catch (error) {
+        if (error instanceof ApiClientError && error.code === "WISH_TOO_LONG") {
+          void refreshLimits();
+        }
+        throw error;
+      }
+    });
+    if (saved) setOpen(false);
   }
 
   return (

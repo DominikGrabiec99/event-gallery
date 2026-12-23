@@ -5,7 +5,8 @@ import { mapLimit } from "@/lib/async/collections";
 import { ApiClientError, errorMessage } from "@/lib/api/client";
 import { getGuestId } from "@/lib/guest/identity";
 import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
-import type { DownloadFile } from "@/lib/validation/download";
+import type { DownloadFile, DownloadResponse } from "@/lib/validation/download";
+import type { DownloadLimits } from "@/lib/validation/limits";
 import { downloadSequentially } from "./anchor";
 import { requestDownloadFiles } from "./api-client";
 import type { DownloadMode } from "./capabilities";
@@ -18,7 +19,7 @@ import {
   packIds,
   summarizeJob,
 } from "./job";
-import { PACK_LIMITS } from "./packs";
+import { packLimits } from "./packs";
 import { createSharer } from "./share";
 import { createZipStream, pickSaveTarget, saveZip } from "./zip";
 
@@ -56,11 +57,22 @@ export function useDownloadJob({
   const prepared = useRef(new Map<string, File>());
   /** Aktualny tryb dla efektu pobierającego listę (bez ponownego uruchamiania). */
   const modeRef = useRef(mode);
+  /** Limity paczek z ostatniej odpowiedzi serwera. */
+  const limitsRef = useRef<DownloadLimits>(null);
   const [sharer] = useState(createSharer);
   const [sharing, setSharing] = useState(false);
   useBeforeUnloadWarning(job.stage === "working");
 
   const signal = () => abortRef.current!.signal;
+
+  const request = useCallback(
+    async (fileIds: string[]): Promise<DownloadResponse> => {
+      const result = await requestDownloadFiles(token, fileIds, getGuestId());
+      limitsRef.current = result.limits;
+      return result;
+    },
+    [token],
+  );
 
   const runAnchor = useCallback(
     async (files: DownloadFile[], abort: AbortSignal) => {
@@ -87,17 +99,13 @@ export function useDownloadJob({
     void (async () => {
       dispatch({ type: "request" });
       try {
-        const { files, missingIds } = await requestDownloadFiles(
-          token,
-          ids,
-          getGuestId(),
-        );
+        const { files, missingIds, limits } = await request(ids);
         if (controller.signal.aborted) return;
         dispatch({
           type: "listed",
           files,
           missing: missingIds.length,
-          limits: PACK_LIMITS[modeRef.current],
+          limits: packLimits(modeRef.current, limits),
         });
         if (modeRef.current === "anchor" && files.length === 1) {
           await runAnchor(files, controller.signal);
@@ -113,7 +121,7 @@ export function useDownloadJob({
       }
     })();
     return () => controller.abort();
-  }, [token, ids, attempt, runAnchor]);
+  }, [ids, attempt, request, runAnchor]);
 
   /** Świeże linki przed ponowieniem; null, gdy się nie udało. */
   async function refresh(
@@ -121,7 +129,7 @@ export function useDownloadJob({
     abort: AbortSignal,
   ): Promise<DownloadFile[] | null> {
     try {
-      const result = await requestDownloadFiles(token, fileIds, getGuestId());
+      const result = await request(fileIds);
       if (abort.aborted) return null;
       dispatch({ type: "refreshed", ...result });
       return result.files;
@@ -208,7 +216,7 @@ export function useDownloadJob({
           ids: job.files
             .filter((file) => job.states[file.id] !== "saved")
             .map((file) => file.id),
-          limits: PACK_LIMITS.anchor,
+          limits: packLimits("anchor", limitsRef.current!),
         });
         dispatch({ type: "pause", notice: SHARE_FALLBACK });
       } else if (result === "saved") {
@@ -285,8 +293,9 @@ export function useDownloadJob({
   /** Po ZIP z brakami: nowa paczka tylko z plików, których nie udało się dodać. */
   function downloadMissingZip() {
     const { failedIds } = summarizeJob(job);
-    const packs = packIds(packFiles(job.files, failedIds), PACK_LIMITS.zip);
-    dispatch({ type: "requeue", ids: failedIds, limits: PACK_LIMITS.zip });
+    const limits = packLimits("zip", limitsRef.current!);
+    const packs = packIds(packFiles(job.files, failedIds), limits);
+    dispatch({ type: "requeue", ids: failedIds, limits });
     void runZip(packs[0], {
       part: packs.length > 1 ? 1 : undefined,
       missing: true,

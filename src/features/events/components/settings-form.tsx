@@ -10,13 +10,14 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { EVENT_STATUSES } from "@/lib/db/schema";
 import { parseWarsawInput } from "@/lib/format/date";
 import { useNow } from "@/lib/hooks/use-now";
-import { eventSettingsSchema, VIDEO_SECONDS } from "@/lib/validation/events";
+import { eventSettingsSchema } from "@/lib/validation/events";
 import { updateSettingsAction, type SettingsState } from "../actions";
 import { EVENT_STATUS_LABELS } from "../labels";
 import type { SettingsValues } from "../settings";
 import { CheckboxField } from "./checkbox-field";
 import { keepFieldsAfterAction } from "./keep-fields";
 import { ChoiceField, EventFields } from "./event-fields";
+import { LIMIT_SECTIONS, LimitSection } from "./limit-fields";
 
 const SAVE_FAILED =
   "Nie udało się zapisać ustawień. Sprawdź internet i spróbuj ponownie.";
@@ -138,28 +139,26 @@ export function SettingsForm({
         />
       </div>
 
-      <div className="flex flex-col gap-2 sm:max-w-xs">
-        <Label htmlFor="maxVideoSeconds">Limit długości filmu (sekundy)</Label>
-        <Input
-          id="maxVideoSeconds"
-          name="maxVideoSeconds"
-          type="number"
-          inputMode="numeric"
-          min={VIDEO_SECONDS.min}
-          max={VIDEO_SECONDS.max}
-          value={values.maxVideoSeconds}
-          onChange={(event) => change({ maxVideoSeconds: event.target.value })}
-          aria-invalid={Boolean(state.fieldErrors?.maxVideoSeconds)}
-          aria-describedby="maxVideoSeconds-error"
-        />
-        <FieldError
-          id="maxVideoSeconds-error"
-          errors={state.fieldErrors?.maxVideoSeconds}
-        />
+      <div className="flex flex-col gap-3">
+        {LIMIT_SECTIONS.map((section) => (
+          <LimitSection
+            key={section.title}
+            {...section}
+            values={values}
+            onChange={change}
+            state={state}
+            saving={pending}
+          />
+        ))}
       </div>
 
       <div className="sticky bottom-0 flex flex-col gap-2 bg-muted py-3">
-        <FormError>{state.formError}</FormError>
+        <FormError>
+          {state.formError ??
+            (state.fieldErrors &&
+              state !== outdated &&
+              "Popraw zaznaczone pola i zapisz ponownie.")}
+        </FormError>
         <StatusNotice>
           {state.saved &&
             state !== outdated &&

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { BookHeart, LayoutGrid } from "lucide-react";
 import { formatEventDate } from "@/lib/format/date";
+import { describeUploadLimits, uploadLimits } from "@/lib/validation/limits";
 
 const DRAFT_MESSAGE =
   "Organizator jeszcze przygotowuje galerię. Zajrzyj tu w dniu wydarzenia.";
@@ -83,7 +84,7 @@ export default function GuestStartPage({ params }: PageProps<"/e/[eventRef]">) {
               {links}
             </UploadEntry>
             <p className="text-center text-xs text-muted-foreground">
-              Bez logowania · filmy do {event.maxVideoSeconds} s
+              Bez logowania · {describeUploadLimits(uploadLimits(event))}
             </p>
           </>
         ) : (

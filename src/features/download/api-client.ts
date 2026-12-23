@@ -3,6 +3,7 @@ import { chunk } from "@/lib/async/collections";
 import { apiPostJson } from "@/lib/api/client";
 import { GUEST_ID_HEADER } from "@/lib/guest/identity";
 import { type DownloadResponse } from "@/lib/validation/download";
+import { downloadLimits, parseEventLimits } from "@/lib/validation/limits";
 import { ensureUniqueFilenames } from "./filename";
 
 /** Linki do pobrania dla dowolnej liczby plików (w żądaniach po 100). */
@@ -11,7 +12,12 @@ export async function requestDownloadFiles(
   mediaIds: string[],
   guestId: string,
 ): Promise<DownloadResponse> {
-  const result: DownloadResponse = { files: [], missingIds: [] };
+  const result: DownloadResponse = {
+    files: [],
+    missingIds: [],
+    // Zastępowane limitami z odpowiedzi serwera.
+    limits: downloadLimits({ limits: parseEventLimits(null) }),
+  };
   for (const ids of chunk(mediaIds, ID_LIST_MAX)) {
     const page = await apiPostJson<DownloadResponse>(
       `/api/e/${token}/downloads`,
@@ -23,6 +29,7 @@ export async function requestDownloadFiles(
     );
     result.files.push(...page.files);
     result.missingIds.push(...page.missingIds);
+    result.limits = page.limits;
   }
   return { ...result, files: ensureUniqueFilenames(result.files) };
 }

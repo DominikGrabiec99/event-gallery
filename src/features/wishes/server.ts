@@ -34,6 +34,7 @@ import {
 } from "@/lib/db/schema";
 import type { StorageAdapter } from "@/lib/storage/types";
 import {
+  checkWishBody,
   WISH_EDIT_WINDOW_MS,
   type CreateWishInput,
   type WishesPage,
@@ -41,7 +42,6 @@ import {
   type WishItem,
 } from "@/lib/validation/wishes";
 
-const WISHES_PER_HOUR = 30;
 const HOUR_MS = 60 * 60 * 1000;
 
 export function wishNotFound(): Response {
@@ -165,22 +165,31 @@ export async function toWishItem(
   };
 }
 
+function wishTooLong(body: string, maxChars: number): Response | null {
+  const message = checkWishBody(body, maxChars);
+  return message ? apiError(400, "WISH_TOO_LONG", message, "body") : null;
+}
+
 export async function createWish(
   db: Db,
   event: EventRecord,
   input: CreateWishInput,
   now = Date.now(),
 ): Promise<{ wishId: string; status: WishRecord["status"] } | Response> {
+  const tooLong = wishTooLong(input.body, event.limits.wishMaxChars);
+  if (tooLong) return tooLong;
+
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)` })
     .from(wishes)
     .where(
       and(
+        eq(wishes.eventId, event.id),
         eq(wishes.guestId, input.guestId),
         gt(wishes.createdAt, now - HOUR_MS),
       ),
     );
-  if (count >= WISHES_PER_HOUR) {
+  if (count >= event.limits.wishesPerGuestHour) {
     return apiError(
       429,
       "RATE_LIMITED",
@@ -319,6 +328,12 @@ export async function updateWish(
   const wish = await findOwnWish(db, event, wishId, input.guestId);
   if (!wish) return wishNotFound();
   if (now > editableUntil(wish)) return editWindowClosed();
+  // Wpis sprzed obniżenia limitu można poprawiać, byle go nie wydłużać.
+  const tooLong = wishTooLong(
+    input.body,
+    Math.max(event.limits.wishMaxChars, wish.body.length),
+  );
+  if (tooLong) return tooLong;
 
   // Warunek w SQL, bo organizator mógł w międzyczasie ukryć wpis.
   const stillVisible = sql`exists (select 1 from ${wishes} where ${wishes.id} = ${wishId} and ${wishes.status} = 'visible')`;
