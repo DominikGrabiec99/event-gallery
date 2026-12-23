@@ -181,7 +181,7 @@ const SECTION_TITLES: Record<ModerationStatus, string> = {
  * Wpisy z załącznikami w jednym zapytaniu: spójna migawka i jedno zapytanie D1
  * bez względu na liczbę wpisów.
  */
-async function readGuestbook(db: Db, event: EventRecord) {
+export async function readGuestbook(db: Db, event: EventRecord) {
   const rows = await db
     .select()
     .from(wishes)

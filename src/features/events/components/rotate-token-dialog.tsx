@@ -37,8 +37,9 @@ export function RotateTokenDialog({ eventId }: { eventId: string }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Wygenerować nowy link?</AlertDialogTitle>
           <AlertDialogDescription>
-            Obecny link i wszystkie wydrukowane kody QR przestaną działać.
-            Goście będą potrzebowali nowego linku albo nowych kodów.
+            Obecny link i wszystkie wydrukowane kody QR, także te w wydrukowanej
+            księdze gości, przestaną działać. Goście będą potrzebowali nowego
+            linku albo nowych kodów.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <form action={rotate}>

@@ -65,6 +65,7 @@ src/
       gallery/page.tsx       # galeria; podgląd pliku jako dialog `?m=<mediaId>`
       wishes/page.tsx        # księga gości – lista
       wishes/new/page.tsx    # księga gości – nowy wpis
+      wishes/[wishId]/page.tsx  # jeden wpis (cel kodów QR z księgi)
     admin/                   # panel admina (Cloudflare Access)
       page.tsx               # lista wydarzeń
       events/new/page.tsx
@@ -74,6 +75,7 @@ src/
       events/[id]/print/page.tsx     # karteczki na stoły (@page A6)
       events/[id]/settings/page.tsx
       events/[id]/export/page.tsx    # pobranie całego wydarzenia
+      events/[id]/guestbook/print/page.tsx  # księga do druku / PDF (A5)
     api/
       e/[token]/...          # API gościa
       admin/...              # API admina
@@ -81,7 +83,7 @@ src/
     upload/                  # kolejka, kompresja, miniatury, retry
     gallery/                 # siatka, polling, zaznaczanie, viewer
     download/                # Web Share API, ZIP (client-zip)
-    export/                  # eksport całego wydarzenia dla admina (paczki ZIP w przeglądarce, wpisy.txt)
+    export/                  # eksport całego wydarzenia dla admina (paczki ZIP w przeglądarce, wpisy.txt) i księga do druku
     wishes/                  # księga gości: formularz, lista, edycja 15 min
     events/                  # tworzenie wydarzeń, tokeny, QR
     admin/                   # moderacja, statystyki, koszt; Server Actions panelu (components/: widoki)
@@ -94,7 +96,7 @@ src/
     guest/                   # guestId + guestName w localStorage
     hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput)
     async/                   # retryWithBackoff, chunk, mapLimit
-    browser/                 # triggerDownload
+    browser/                 # triggerDownload, image.ts (wczytanie i zmniejszanie obrazu)
     format/                  # bajty, daty, slug, odmiana liczebników
   components/guest/          # wspólne komponenty ekranów gościa (GuestNameField)
   components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error, confirm-dialog, status-notice)
@@ -125,6 +127,7 @@ tests/
 - Nie wołaj `router.refresh()` w tle, gdy gość może mieć niewysłane pliki: na zerwanym łączu przeładowuje stronę i kasuje kolejkę. Dane pobieraj przez `apiFetch`.
 - Pola na stronach gościa działają przed wczytaniem skryptów (słabe Wi-Fi): kontrolowane pole i wybór pliku przejmują wczesną wartość przez `useEarlyInput`, a przycisk wysłania jest nieaktywny do hydratacji.
 - Eksport to jedyna kopia pamiątek: panel nie może pokazać kompletu, gdy cokolwiek z zakresu nie trafiło do archiwum. Trasy `/api/admin/*` zaczynają się od `requireAdmin()`.
+- Kody QR z wydrukowanej księgi prowadzą na `/e/<slug>-<token>/wishes/<wishId>`: nie zmieniaj tego adresu. W `@page` podawaj wymiary w mm dla formatów innych niż A3–A5 (Chrome nie zna A6).
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

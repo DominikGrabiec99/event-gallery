@@ -33,6 +33,7 @@ import {
   type WishRecord,
 } from "@/lib/db/schema";
 import type { StorageAdapter } from "@/lib/storage/types";
+import { idSchema } from "@/lib/validation/common";
 import {
   checkWishBody,
   WISH_EDIT_WINDOW_MS,
@@ -145,6 +146,35 @@ export async function listWishes(
       toWishItem(wish, attachments.get(wish.id), event, storage, query.guestId),
     event.contentRevision,
   );
+}
+
+/**
+ * Wpis pod własnym adresem (z kodu QR w wydrukowanej księdze): tylko widoczny,
+ * z tego wydarzenia i przy włączonej księdze. Oczekującego nie widzi tu nawet
+ * autor.
+ */
+export async function getVisibleWish(
+  db: Db,
+  storage: StorageAdapter,
+  event: EventRecord,
+  wishId: string,
+): Promise<WishItem | null> {
+  if (!event.guestbookEnabled || !idSchema.safeParse(wishId).success) {
+    return null;
+  }
+  const [wish] = await db
+    .select()
+    .from(wishes)
+    .where(
+      and(
+        eq(wishes.id, wishId),
+        eq(wishes.eventId, event.id),
+        eq(wishes.status, "visible"),
+      ),
+    );
+  if (!wish) return null;
+  const attachments = await attachmentsFor(db, [wish.id]);
+  return toWishItem(wish, attachments.get(wish.id), event, storage, undefined);
 }
 
 export async function toWishItem(

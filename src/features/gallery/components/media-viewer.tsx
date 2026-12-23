@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { StatusNotice } from "@/components/ui/status-notice";
 import { formatTime } from "@/lib/format/date";
+import { cn } from "@/lib/utils/cn";
 import type { GalleryItem } from "@/lib/validation/gallery";
 
 const SWIPE_MIN_PX = 50;
@@ -178,7 +179,20 @@ export function MediaViewer({
  * Oryginał pliku ze stanami: ładowanie (miniatura + spinner — na słabym
  * internecie oryginał wczytuje się długo) i błąd z „Spróbuj ponownie”.
  */
-function ViewerMedia({ item }: { item: GalleryItem }) {
+export function ViewerMedia({
+  item,
+  className,
+  openFileLink = false,
+}: {
+  item: GalleryItem;
+  /**
+   * Przy błędzie nie zgaduje, że to internet (przeglądarka może nie znać
+   * formatu), i daje link do samego pliku.
+   */
+  openFileLink?: boolean;
+  /** Rozmiar pliku w ramce (domyślnie: nie większy niż ona). */
+  className?: string;
+}) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   const onReady = () => setState("ready");
@@ -191,7 +205,11 @@ function ViewerMedia({ item }: { item: GalleryItem }) {
         className="flex flex-col items-center gap-3 px-6 text-center"
       >
         <ImageOff aria-hidden className="size-8 text-white/60" />
-        <p>Nie udało się wczytać pliku. Sprawdź internet i spróbuj ponownie.</p>
+        <p>
+          {openFileLink
+            ? `Nie udało się ${item.kind === "video" ? "odtworzyć filmu" : "wyświetlić zdjęcia"}. Spróbuj ponownie albo otwórz plik.`
+            : "Nie udało się wczytać pliku. Sprawdź internet i spróbuj ponownie."}
+        </p>
         <Button
           variant="inverse"
           onClick={() => {
@@ -201,6 +219,13 @@ function ViewerMedia({ item }: { item: GalleryItem }) {
         >
           Spróbuj ponownie
         </Button>
+        {openFileLink && (
+          <Button asChild variant="inverse">
+            <a href={item.url} target="_blank" rel="noreferrer">
+              Otwórz plik
+            </a>
+          </Button>
+        )}
       </div>
     );
   }
@@ -233,7 +258,7 @@ function ViewerMedia({ item }: { item: GalleryItem }) {
           preload="metadata"
           onLoadedMetadata={onReady}
           onError={onError}
-          className="relative max-h-full max-w-full"
+          className={cn("relative max-h-full max-w-full", className)}
         />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- oryginał z presigned URL storage
@@ -244,7 +269,10 @@ function ViewerMedia({ item }: { item: GalleryItem }) {
           draggable={false}
           onLoad={onReady}
           onError={onError}
-          className="relative max-h-full max-w-full object-contain select-none"
+          className={cn(
+            "relative max-h-full max-w-full object-contain select-none",
+            className,
+          )}
         />
       )}
     </>

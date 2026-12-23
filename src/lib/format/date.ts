@@ -60,6 +60,19 @@ export function formatFileTimestamp(timestampMs: number): string {
     .replaceAll(":", "-");
 }
 
+/**
+ * Kiedy napisano wpis w księdze do druku: sama godzina w dniu wydarzenia (czas
+ * polski), w innym razie także data.
+ */
+export function formatWrittenAt(
+  timestampMs: number,
+  eventDate: string | null,
+): string {
+  return formatFileTimestamp(timestampMs).startsWith(`${eventDate}_`)
+    ? formatTime(timestampMs)
+    : formatDateTime(timestampMs);
+}
+
 /** Chwila jako wartość pola `datetime-local` w czasie polskim: „2028-06-17T21:14”. */
 export function formatWarsawInput(timestampMs: number): string {
   return fileTimestampFormatter
