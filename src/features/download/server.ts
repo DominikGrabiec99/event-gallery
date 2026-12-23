@@ -4,6 +4,7 @@ import { chunkIds } from "@/lib/db/queries/content";
 import { media, type EventRecord, type MediaRecord } from "@/lib/db/schema";
 import type { StorageAdapter } from "@/lib/storage/types";
 import type { DownloadResponse } from "@/lib/validation/download";
+import { downloadLimits } from "@/lib/validation/limits";
 import { galleryConditions, visibleToGuest } from "@/features/gallery/server";
 import { downloadFilename } from "./filename";
 
@@ -52,5 +53,9 @@ export async function listDownloadFiles(
         };
       }),
   );
-  return { files, missingIds: requested.filter((id) => !found.has(id)) };
+  return {
+    files,
+    missingIds: requested.filter((id) => !found.has(id)),
+    limits: downloadLimits(event),
+  };
 }

@@ -73,3 +73,24 @@ export async function createPanelEvent(
   const panel = new URL(page.url()).pathname.replace(/\/share$/, "");
   return { name, guestLink, panel };
 }
+
+/** Zmienia ustawienia wydarzenia i czeka na potwierdzenie zapisu. */
+export async function saveSettings(
+  page: Page,
+  panel: string,
+  change: () => Promise<void>,
+) {
+  await page.goto(`${panel}/settings`);
+  await page.waitForLoadState("networkidle");
+  await change();
+  await page.getByRole("button", { name: "Zapisz ustawienia" }).click();
+  await expect(page.getByText("Zapisano ustawienia.")).toBeVisible();
+}
+
+/** Rozwija sekcję limitów w ustawieniach (domyślnie zwiniętą). */
+export async function openLimits(
+  page: Page,
+  section: "Limity dodawania" | "Limity pobierania",
+) {
+  await page.locator("summary", { hasText: section }).click();
+}

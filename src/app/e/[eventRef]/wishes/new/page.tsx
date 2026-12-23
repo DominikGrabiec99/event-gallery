@@ -15,11 +15,7 @@ export default function NewWishPage({
         <BackLink href={listPath}>Wróć</BackLink>
         <h1 className="-mt-3 font-display text-4xl">Twoje życzenia</h1>
         {event.guestbookEnabled && isUploadOpen(event) ? (
-          <WishForm
-            token={event.token}
-            listPath={listPath}
-            maxVideoSeconds={event.maxVideoSeconds}
-          />
+          <WishForm token={event.token} listPath={listPath} />
         ) : (
           <p className="leading-relaxed">
             Dodawanie wpisów do księgi gości jest zamknięte.

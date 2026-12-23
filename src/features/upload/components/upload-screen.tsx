@@ -10,13 +10,14 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { describeUploadLimits } from "@/lib/validation/limits";
 import { summarizeUploads, useUploads } from "../upload-context";
 import { FilePickerButton } from "./file-picker-button";
 import { UploadList } from "./upload-list";
 import { UploadSummaryCard } from "./upload-summary";
 
 export function UploadScreen({ galleryPath }: { galleryPath: string }) {
-  const { items, uploadOpen } = useUploads();
+  const { items, uploadOpen, limits } = useUploads();
   const summary = summarizeUploads(items);
   const allSent = summary.total > 0 && summary.done === summary.total;
 
@@ -60,6 +61,9 @@ export function UploadScreen({ galleryPath }: { galleryPath: string }) {
         <FilePickerButton variant={items.length ? "outline" : "default"}>
           {items.length ? "Dodaj więcej" : "Wybierz zdjęcia i filmy"}
         </FilePickerButton>
+        <p className="text-center text-xs text-muted-foreground">
+          Limity: {describeUploadLimits(limits)}
+        </p>
       </div>
     </>
   );

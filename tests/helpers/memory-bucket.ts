@@ -18,6 +18,26 @@ export class MemoryBucket implements StorageBucket {
     return null;
   }
 
+  async createMultipartUpload(
+    key: string,
+    options?: { httpMetadata?: { contentType?: string } },
+  ) {
+    const received = new Map<number, ArrayBuffer>();
+    return {
+      abort: async () => received.clear(),
+      uploadPart: async (partNumber: number, value: ArrayBuffer) => {
+        received.set(partNumber, value);
+        return { partNumber, etag: String(partNumber) };
+      },
+      complete: async (parts: { partNumber: number }[]) => {
+        const data = new Blob(
+          parts.map((part) => received.get(part.partNumber)!),
+        );
+        return this.put(key, await data.arrayBuffer(), options);
+      },
+    };
+  }
+
   async get(key: string) {
     const object = this.objects.get(key);
     if (!object) return null;

@@ -97,3 +97,10 @@ export async function writeWish(page: Page, guestLink: string, body: string) {
     { timeout: 30_000 },
   );
 }
+
+/** Z ekranu wysyłania do nowego wpisu linkami, więc kolejka zostaje w pamięci. */
+export async function goToNewWish(page: Page) {
+  await page.getByRole("link", { name: "Wróć" }).click();
+  await page.getByRole("link", { name: "Księga gości" }).click();
+  await page.getByRole("link", { name: "Wpisz życzenia" }).click();
+}

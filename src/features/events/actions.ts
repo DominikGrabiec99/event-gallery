@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
 import { getDb } from "@/lib/db/client";
 import { idSchema } from "@/lib/validation/common";
+import type { LimitName } from "@/lib/validation/limits";
 import {
   createEventSchema,
   eventSettingsSchema,
@@ -69,7 +70,7 @@ export async function activateEventAction(formData: FormData): Promise<void> {
 export type SettingsState = {
   fieldErrors?: Partial<
     Record<
-      "name" | "type" | "eventDate" | "uploadClosesAt" | "maxVideoSeconds",
+      "name" | "type" | "eventDate" | "uploadClosesAt" | LimitName,
       string[]
     >
   >;

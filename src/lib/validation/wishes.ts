@@ -4,19 +4,29 @@ import { GUEST_NAME_MAX_LENGTH } from "@/lib/guest/identity";
 import { idSchema } from "./common";
 import { feedQueryShape, type FeedPage } from "./feed";
 import type { GalleryItem } from "./gallery";
+import { LIMITS } from "./limits";
 
-export const WISH_BODY_MAX_LENGTH = 1000;
 /** Autor może poprawić albo usunąć wpis przez 15 minut od dodania. */
 export const WISH_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
+function tooLongMessage(maxChars: number): string {
+  return `Wpis może mieć maksymalnie ${maxChars} znaków`;
+}
+
+/** Twarda granica; limit wydarzenia sprawdza `checkWishBody`. */
 const bodySchema = z
   .string()
   .trim()
   .min(1, "Napisz kilka słów życzeń.")
-  .max(
-    WISH_BODY_MAX_LENGTH,
-    `Wpis może mieć maksymalnie ${WISH_BODY_MAX_LENGTH} znaków.`,
-  );
+  .max(LIMITS.wishMaxChars.max, `${tooLongMessage(LIMITS.wishMaxChars.max)}.`);
+
+/** Długość treści (bez spacji na brzegach) względem limitu wydarzenia. */
+export function checkWishBody(body: string, maxChars: number): string | null {
+  const { length } = body.trim();
+  return length > maxChars
+    ? `${tooLongMessage(maxChars)} (teraz: ${length}).`
+    : null;
+}
 
 export const createWishSchema = z.object({
   guestId: idSchema,

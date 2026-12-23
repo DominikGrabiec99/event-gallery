@@ -8,7 +8,7 @@ import {
 } from "@/lib/validation/media";
 
 const MB = 1024 * 1024;
-const limits = { maxVideoSeconds: 60 };
+const limits = { photoMb: 30, videoMb: 200, maxVideoSeconds: 60 };
 
 describe("resolveMime", () => {
   it.each([
@@ -78,7 +78,7 @@ describe("checkMediaFile", () => {
     expect(
       checkMediaFile(
         { mime: "video/mp4", sizeBytes: MB, durationS: 61 },
-        { maxVideoSeconds: 120 },
+        { ...limits, maxVideoSeconds: 120 },
       ),
     ).toBeNull();
   });

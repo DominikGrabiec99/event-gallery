@@ -2,8 +2,7 @@ import { z } from "zod";
 import { EVENT_STATUSES, EVENT_TYPES } from "@/lib/db/schema";
 import { parseWarsawInput } from "@/lib/format/date";
 import { idSchema } from "./common";
-
-export const VIDEO_SECONDS = { min: 5, max: 600 } as const;
+import { limitFields } from "./limits";
 
 /** Pola wspólne dla tworzenia i ustawień. */
 const eventFields = {
@@ -33,9 +32,7 @@ export const createEventSchema = z.object({
 
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 
-const videoRange = `Podaj liczbę od ${VIDEO_SECONDS.min} do ${VIDEO_SECONDS.max} sekund.`;
-
-export const eventSettingsSchema = z.object({
+const settingsShape = z.object({
   id: idSchema,
   ...eventFields,
   status: z.enum(EVENT_STATUSES),
@@ -54,11 +51,15 @@ export const eventSettingsSchema = z.object({
   requireApproval: checkbox,
   showAuthor: checkbox,
   guestbookEnabled: checkbox,
-  maxVideoSeconds: z.coerce
-    .number(videoRange)
-    .int(videoRange)
-    .min(VIDEO_SECONDS.min, videoRange)
-    .max(VIDEO_SECONDS.max, videoRange),
+  ...limitFields,
 });
+
+export const eventSettingsSchema = settingsShape.refine(
+  (input) => input.uploadsPerNetworkHour >= input.uploadsPerGuestHour,
+  {
+    path: ["uploadsPerNetworkHour"],
+    message: "Limit sieci nie może być niższy niż limit na gościa.",
+  },
+);
 
 export type EventSettings = z.infer<typeof eventSettingsSchema>;

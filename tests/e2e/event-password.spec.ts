@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createPanelEvent } from "../helpers/admin-events";
 import {
+  goToNewWish,
   fixture,
   openGuest,
   tiles,
@@ -313,9 +314,7 @@ test("tło: 401 z wysyłki nie kasuje pisanego wpisu z załącznikiem", async ({
 
   const held = await startHeldUpload(guest);
   // Przejścia w aplikacji, żeby kolejka wysyłek została w pamięci.
-  await guest.getByRole("link", { name: "Wróć" }).click();
-  await guest.getByRole("link", { name: "Księga gości" }).click();
-  await guest.getByRole("link", { name: "Wpisz życzenia" }).click();
+  await goToNewWish(guest);
   await guest.getByLabel("Podpis").fill("Ola");
   await guest.getByLabel("Życzenia").fill("Pisane w trakcie wysyłki");
   await guest

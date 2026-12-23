@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, sql, type SQL } from "drizzle-orm";
 import { isUploadOpen } from "@/features/events/guest";
 import { getApiEvent } from "@/features/events/api";
 import { publishDraftWish, reserveAttachment } from "@/features/wishes/server";
@@ -14,12 +14,8 @@ import {
   type CreateUploadInput,
   type UploadTargetsResponse,
 } from "@/lib/validation/media";
+import { uploadLimits } from "@/lib/validation/limits";
 
-/**
- * Limity wysyłek na godzinę: osobno na gościa i na sieć. Na sieć wyższy, bo
- * goście na wspólnym Wi-Fi sali (albo za NAT operatora) mają ten sam adres IP.
- */
-const UPLOADS_PER_HOUR = { guest: 300, network: 3_000 } as const;
 const HOUR_MS = 60 * 60 * 1000;
 
 /** Wydarzenie przyjmujące pliki albo gotowa odpowiedź błędu. */
@@ -37,7 +33,7 @@ export async function getUploadEvent(
 
 async function countRecentUploads(
   db: Db,
-  condition: ReturnType<typeof eq>,
+  condition: SQL | undefined,
   now: number,
 ): Promise<number> {
   const [{ count }] = await db
@@ -47,17 +43,24 @@ async function countRecentUploads(
   return count;
 }
 
+/**
+ * Limity godzinowe wydarzenia: na gościa i na sieć. `guest_id` jest wspólny
+ * dla wszystkich wydarzeń w przeglądarce, stąd warunek na wydarzenie; skrót
+ * sieci zawiera już jego id.
+ */
 async function isRateLimited(
   db: Db,
+  event: EventRecord,
   guestId: string,
   uploaderHash: string,
   now: number,
 ): Promise<boolean> {
+  const byGuest = and(eq(media.eventId, event.id), eq(media.guestId, guestId));
   return (
-    (await countRecentUploads(db, eq(media.guestId, guestId), now)) >=
-      UPLOADS_PER_HOUR.guest ||
+    (await countRecentUploads(db, byGuest, now)) >=
+      event.limits.uploadsPerGuestHour ||
     (await countRecentUploads(db, eq(media.uploaderHash, uploaderHash), now)) >=
-      UPLOADS_PER_HOUR.network
+      event.limits.uploadsPerNetworkHour
   );
 }
 
@@ -69,12 +72,10 @@ export async function createUpload(
   uploaderHash: string,
   now = Date.now(),
 ): Promise<UploadTargetsResponse | Response> {
-  const problem = checkMediaFile(input, {
-    maxVideoSeconds: event.maxVideoSeconds,
-  });
+  const problem = checkMediaFile(input, uploadLimits(event));
   if (problem) return apiError(400, problem.code, problem.message);
 
-  if (await isRateLimited(db, input.guestId, uploaderHash, now)) {
+  if (await isRateLimited(db, event, input.guestId, uploaderHash, now)) {
     return apiError(
       429,
       "RATE_LIMITED",

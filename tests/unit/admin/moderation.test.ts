@@ -11,6 +11,7 @@ import { listDownloadFiles } from "@/features/download/server";
 import { deleteOwnMedia, listGallery } from "@/features/gallery/server";
 import { completeUpload } from "@/features/upload/server";
 import { updateEventSettings } from "@/features/events/queries";
+import { parseEventLimits } from "@/lib/validation/limits";
 import {
   deleteWish,
   listWishes,
@@ -191,7 +192,7 @@ describe("moderateMedia", () => {
         mediaIds: [file.id],
         guestId: file.guestId,
       }),
-    ).resolves.toEqual({ files: [], missingIds: [file.id] });
+    ).resolves.toMatchObject({ files: [], missingIds: [file.id] });
   });
 });
 
@@ -398,6 +399,7 @@ describe("updateEventSettings", () => {
       showAuthor: true,
       guestbookEnabled: false,
       maxVideoSeconds: 120,
+      ...parseEventLimits(null),
     };
 
     await updateEventSettings(db, settings);
