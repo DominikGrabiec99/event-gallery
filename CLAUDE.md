@@ -92,7 +92,7 @@ src/
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
-    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning)
+    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput)
     async/                   # retryWithBackoff, chunk, mapLimit
     browser/                 # triggerDownload
     format/                  # bajty, daty, slug, odmiana liczebników
@@ -123,6 +123,7 @@ tests/
 - Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent`, nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
 - Limity dodawania i pobierania (domyślne, zakresy) mają jedno źródło: `src/lib/validation/limits.ts`; wartości wydarzenia czytaj z `event.limits`, nie wpisuj ich na sztywno.
 - Nie wołaj `router.refresh()` w tle, gdy gość może mieć niewysłane pliki: na zerwanym łączu przeładowuje stronę i kasuje kolejkę. Dane pobieraj przez `apiFetch`.
+- Pola na stronach gościa działają przed wczytaniem skryptów (słabe Wi-Fi): kontrolowane pole i wybór pliku przejmują wczesną wartość przez `useEarlyInput`, a przycisk wysłania jest nieaktywny do hydratacji.
 - Eksport to jedyna kopia pamiątek: panel nie może pokazać kompletu, gdy cokolwiek z zakresu nie trafiło do archiwum. Trasy `/api/admin/*` zaczynają się od `requireAdmin()`.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
