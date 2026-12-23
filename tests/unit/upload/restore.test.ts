@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { UploadQueue } from "@/features/upload/queue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { UploadError, UploadQueue } from "@/features/upload/queue";
 import { createUploadRestorer } from "@/features/upload/restore";
 import type { UploadPayload } from "@/features/upload/transport";
 import { createUploadVault } from "@/features/upload/vault";
@@ -14,22 +14,30 @@ afterEach(() => stops.splice(0).forEach((stop) => stop()));
 function openTab(
   memory: ReturnType<typeof createMemoryUploadStore>,
   tabId: string,
-  { start = true } = {},
+  {
+    token = "nowytoken0",
+    open = true,
+    since = 0,
+    /** Błąd, który dostaje każda wysyłka; bez niego wysyłka trwa. */
+    fail = undefined as UploadError | undefined,
+  } = {},
 ) {
   const vault = createUploadVault(memory.store, { tabId: () => tabId });
   const queue = new UploadQueue<UploadPayload>({
-    process: () => new Promise(() => {}),
+    process: () => (fail ? Promise.reject(fail) : new Promise<void>(() => {})),
     isOnline: () => true,
     schedule: () => () => {},
   });
   const restorer = createUploadRestorer({
     eventId: "event",
-    token: "nowytoken0",
+    token,
     queue,
     vault,
+    canSend: () => open,
+    now: () => Date.now() + since,
     answerMs: 30,
   });
-  const stop = start ? restorer.start() : () => {};
+  const stop = restorer.start();
   stops.push(stop);
   const names = () => queue.getSnapshot().map((item) => item.name);
   return { vault, queue, restorer, stop, names };
@@ -73,6 +81,20 @@ describe("przejęcie po innej karcie", () => {
     expect(second.restorer.getState().elsewhere).toBe(0);
   });
 
+  it("plik wciąż w kolejce, a nowy właściciel zniknął: wraca", async () => {
+    const upload = newUpload({ owner: "a" });
+    const memory = await seed(upload);
+    const tab = openTab(memory, "a");
+    await tab.restorer.scan();
+    await memory.store.update(upload.record.id, (record) => ({
+      ...record,
+      owner: "zamknieta",
+    }));
+    await tab.restorer.scan();
+    expect(memory.get(upload.record.id)?.owner).toBe("a");
+    expect(tab.names()).toHaveLength(1);
+  });
+
   it("dwie karty naraz: plik trafia dokładnie do jednej", async () => {
     const memory = await seed(newUpload({ owner: "martwa" }));
     const a = openTab(memory, "a");
@@ -93,7 +115,7 @@ describe("przejęcie po innej karcie", () => {
       owner: "nowa",
     }));
     const fresh = openTab(memory, "nowa");
-    await frozen.restorer.releaseLost();
+    await frozen.restorer.resume();
     expect(frozen.names()).toEqual([]);
     expect(frozen.restorer.getState().elsewhere).toBe(1);
     await fresh.restorer.scan();
@@ -130,6 +152,145 @@ describe("przejęcie po innej karcie", () => {
       "preparing",
       "preparing",
     ]);
+  });
+});
+
+describe("żywa, ale wstrzymana karta", () => {
+  const hold = (reason: "gone" | "password" | "closed") =>
+    new UploadError("x", false, { hold: reason });
+
+  it.each(["gone", "password", "closed"] as const)(
+    "%s ustępuje karcie, która może wysyłać, i porzuca pliki",
+    async (reason) => {
+      const upload = newUpload({ owner: "a", token: "staryklucz" });
+      const memory = await seed(upload);
+      const held = openTab(memory, "a", { fail: hold(reason) });
+      await held.restorer.scan();
+      await settle();
+      expect(held.queue.isHeld).toBe(true);
+
+      const able = openTab(memory, "b");
+      await able.restorer.scan();
+      expect(able.names()).toEqual(["IMG_1.jpg"]);
+      expect(memory.get(upload.record.id)).toMatchObject({
+        owner: "b",
+        token: "nowytoken0",
+      });
+      await vi.waitFor(() => expect(held.names()).toEqual([]));
+      // Bez przeciągania z powrotem.
+      await held.restorer.scan({ takeProblems: true });
+      expect(able.names()).toEqual(["IMG_1.jpg"]);
+      expect(held.restorer.getState().elsewhere).toBe(1);
+    },
+  );
+
+  it("stary link ustępuje nowszej karcie, zanim sam się o tym dowie", async () => {
+    const memory = await seed(newUpload({ owner: "a" }));
+    const old = openTab(memory, "a", { token: "staryklucz" });
+    await old.restorer.scan();
+    const fresh = openTab(memory, "b", { since: 1_000 });
+    await fresh.restorer.scan();
+    expect(fresh.names()).toEqual(["IMG_1.jpg"]);
+    // Starsza karta nie zabiera z powrotem.
+    await old.restorer.scan({ takeProblems: true });
+    expect(fresh.names()).toEqual(["IMG_1.jpg"]);
+  });
+
+  it("karta, która sama nie może wysyłać, nikomu nie zabiera", async () => {
+    const memory = await seed(newUpload({ owner: "a" }));
+    const first = openTab(memory, "a", { open: false });
+    await first.restorer.scan();
+    const second = openTab(memory, "b", { open: false });
+    await second.restorer.scan();
+    expect(second.names()).toEqual([]);
+    expect(second.restorer.getState().elsewhere).toBe(1);
+  });
+
+  it("niezapisanego pliku żywej karty nie pokazuje jako utraconego", async () => {
+    const memory = createMemoryUploadStore();
+    memory.faults.fail.add("putFile");
+    createUploadVault(memory.store).add([newUpload({ owner: "a" })]);
+    await settle();
+    const held = openTab(memory, "a", { fail: hold("closed") });
+    await held.restorer.scan();
+    const able = openTab(memory, "b");
+    await able.restorer.scan();
+    expect(able.names()).toEqual([]);
+  });
+
+  it("odrzucone i ręczne: nie są „w innej karcie”, idą do tej, którą widać", async () => {
+    const memory = await seed(
+      newUpload({ owner: "a", state: "rejected", message: "Za duży" }),
+      newUpload({
+        owner: "a",
+        state: "manual",
+        message: "Usunięty",
+        name: "b",
+      }),
+    );
+    const first = openTab(memory, "a");
+    await first.restorer.scan();
+    const second = openTab(memory, "b");
+    await second.restorer.scan();
+    expect(second.names()).toHaveLength(2);
+    expect(second.restorer.getState().elsewhere).toBe(0);
+    await vi.waitFor(() => expect(first.names()).toEqual([]));
+    // Sprawdzenie w tle ich nie odbiera.
+    await first.restorer.scan();
+    expect(second.names()).toHaveLength(2);
+  });
+});
+
+describe("plik, który zniknął z magazynu", () => {
+  it("utracona pozycja znika, gdy właściciel wysłał plik", async () => {
+    const memory = createMemoryUploadStore();
+    memory.faults.fail.add("putFile");
+    const lost = newUpload({ owner: "a" });
+    createUploadVault(memory.store).add([lost]);
+    await settle();
+    const tab = openTab(memory, "nowa");
+    await tab.restorer.scan();
+    expect(tab.names()).toHaveLength(1);
+    await memory.store.remove([lost.record.id]);
+    await tab.restorer.scan();
+    expect(tab.names()).toEqual([]);
+  });
+
+  it("karta wracająca z tła nie wysyła pliku usuniętego w innej", async () => {
+    const upload = newUpload({ owner: "a" });
+    const memory = await seed(upload);
+    const frozen = openTab(memory, "a");
+    await frozen.restorer.scan();
+    await memory.store.remove([upload.record.id]);
+    await frozen.restorer.resume();
+    expect(frozen.names()).toEqual([]);
+  });
+
+  it("nieudany odczyt magazynu niczego nie usuwa z kolejki", async () => {
+    const memory = await seed(newUpload({ owner: "a" }));
+    const tab = openTab(memory, "a");
+    await tab.restorer.scan();
+    memory.faults.fail.add("list");
+    await tab.restorer.resume();
+    expect(tab.names()).toHaveLength(1);
+  });
+});
+
+describe("znacznik zapisu", () => {
+  it("plik zapisany bez znacznika (karta ubita) nie jest „utracony”", async () => {
+    const upload = newUpload({ owner: "martwa" });
+    const memory = await seed(upload);
+    await memory.store.update(upload.record.id, (record) => ({
+      ...record,
+      file: "pending",
+    }));
+    const tab = openTab(memory, "nowa");
+    await tab.restorer.scan();
+    expect(tab.queue.getSnapshot()[0]).toMatchObject({
+      payload: { stored: true, unclaimed: false },
+    });
+    await settle();
+    expect(memory.get(upload.record.id)?.file).toBe("stored");
   });
 });
 

@@ -247,6 +247,29 @@ describe("plik zniknął z galerii", () => {
   });
 });
 
+describe("odmowa przez limit", () => {
+  it("zachowuje plik i pozwala ponowić po podniesieniu limitu", async () => {
+    const memory = createMemoryUploadStore();
+    const tab = openTab(memory);
+    event.limits.photoMb = 0;
+    add(tab);
+    await vi.waitFor(() => expect(tab.status()).toBe("rejected"));
+    await settle();
+    const { id, limit } = tab.queue.getSnapshot()[0];
+    expect(limit).toEqual({ durationS: undefined });
+    expect(memory.files.has(id)).toBe(true);
+    expect(memory.get(id)).toMatchObject({ state: "rejected", limit: {} });
+
+    event.limits.photoMb = 30;
+    // Nowa karta po przeładowaniu dostaje świeże limity.
+    const next = await reload(memory);
+    await vi.waitFor(() => expect(next.status()).toBe("rejected"));
+    next.vault.retry(id);
+    next.queue.retry(id);
+    await expectOneVisible(memory);
+  });
+});
+
 describe("zawartość pliku", () => {
   const unreadable = () => {
     const file = new File(["zdjecie"], "IMG_1.jpg", { type: "image/jpeg" });

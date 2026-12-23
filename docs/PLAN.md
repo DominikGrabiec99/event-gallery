@@ -404,6 +404,10 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 - `POST /uploads/:id/complete` dla rekordu `failed`: 409 `UPLOAD_INCOMPLETE`.
 - `POST /wishes` przyjmuje opcjonalne `wishId`: własny wpis z tą samą treścią jest zwracany (przed limitem godzinowym), z inną poprawiany (jak edycja, więc po 15 minutach 403), cudzy to 404.
 
+**Karty.** Karta, która odpowiada przez `BroadcastChannel`, zachowuje swoje pliki. Wstrzymana (hasło, zamknięte dodawanie, stary link) ustępuje karcie, która może wysyłać. Pliki odrzucone i czekające na „Ponów” idą do karty, na którą gość patrzy. Plik odrzucony przez limit zostaje w telefonie i po podniesieniu limitu dostaje „Ponów”.
+
+**Zmiany rekordu w przeglądarce tylko wstecz zgodne** (zasada przy schemacie w `src/lib/validation/upload-record.ts`): nieczytelnych rekordów nie kasujemy przed upływem 30 dni.
+
 **W przeglądarce.** Baza `event-gallery` (magazyny `uploads` i `files`), klucz wydarzenia to jego id, więc po zmianie linku pliki ruszają z nowego. Rekord znika po potwierdzeniu albo usunięciu przez gościa; po 30 dniach jest sprzątany. Gdy IndexedDB nie działa, wysyłka działa jak przedtem, a strona nie obiecuje trwałości.
 
 **Do sprawdzenia na prawdziwym iPhonie** (nie da się tego pokryć testami):

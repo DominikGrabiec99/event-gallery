@@ -9,8 +9,13 @@ import {
 } from "@/lib/validation/upload-record";
 
 export type UploadStore = {
-  /** Wszystkie poprawne rekordy; uszkodzone i pliki bez rekordu są usuwane. */
+  /**
+   * Rekordy, które umiemy odczytać. Tylko odczyt metadanych, więc trwający
+   * zapis dużego filmu go nie wstrzymuje.
+   */
   list(): Promise<UploadRecord[]>;
+  /** Usuwa rekordy starsze niż `cutoff` i pliki bez rekordu. */
+  sweep(cutoff: number): Promise<void>;
   put(records: UploadRecord[]): Promise<void>;
   /**
    * Atomowy odczyt i zapis. `change` zwraca nową wersję albo null (bez zmian).
@@ -27,18 +32,21 @@ export type UploadStore = {
   remove(ids: string[]): Promise<void>;
 };
 
-export function splitRecords(entries: [key: string, value: unknown][]): {
-  records: UploadRecord[];
-  broken: string[];
-} {
-  const records: UploadRecord[] = [];
-  const broken: string[] = [];
-  for (const [key, value] of entries) {
+/**
+ * Nieczytelnych (np. z nowszej wersji aplikacji) nie ruszamy: ich pliki to
+ * nadal zdjęcia gościa.
+ */
+export function validRecords(values: unknown[]): UploadRecord[] {
+  return values.flatMap((value) => {
     const parsed = uploadRecordSchema.safeParse(value);
-    if (parsed.success) records.push(parsed.data);
-    else broken.push(key);
-  }
-  return { records, broken };
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** Także dla nieczytelnych: wystarcza data, której żadna wersja nie zmienia. */
+export function isExpired(value: unknown, cutoff: number): boolean {
+  const createdAt = (value as { createdAt?: unknown } | null)?.createdAt;
+  return typeof createdAt === "number" && createdAt < cutoff;
 }
 
 const UPLOADS = "uploads";
@@ -59,28 +67,28 @@ export function createIdbUploadStore(): UploadStore {
 
   return {
     list: () =>
+      transaction([UPLOADS], "readonly", (tx) => {
+        const request = tx.objectStore(UPLOADS).getAll();
+        return () => validRecords(request.result);
+      }),
+    sweep: (cutoff) =>
       transaction([UPLOADS, FILES], "readwrite", (tx) => {
         const uploads = tx.objectStore(UPLOADS);
         const files = tx.objectStore(FILES);
         const keys = uploads.getAllKeys();
         const values = uploads.getAll();
         const fileKeys = files.getAllKeys();
-        let records: UploadRecord[] = [];
         fileKeys.onsuccess = () => {
-          const split = splitRecords(
-            keys.result.map((key, index) => [
-              String(key),
-              values.result[index],
-            ]),
-          );
-          records = split.records;
-          for (const id of split.broken) uploads.delete(id);
-          const known = new Set(records.map((record) => record.id));
+          const known = new Set<IDBValidKey>();
+          keys.result.forEach((key, index) => {
+            if (isExpired(values.result[index], cutoff)) uploads.delete(key);
+            else known.add(key);
+          });
           for (const key of fileKeys.result) {
-            if (!known.has(String(key))) files.delete(key);
+            if (!known.has(key)) files.delete(key);
           }
         };
-        return () => records;
+        return () => {};
       }),
     put: (records) =>
       transaction([UPLOADS], "readwrite", (tx) => {
@@ -95,7 +103,8 @@ export function createIdbUploadStore(): UploadStore {
         request.onsuccess = () => {
           found = uploadRecordSchema.safeParse(request.result).data ?? null;
           const next = found && change(found);
-          if (next) uploads.put(next);
+          // Pola dodane przez nowszą wersję zostają.
+          if (next) uploads.put({ ...request.result, ...next });
         };
         return () => found;
       }),

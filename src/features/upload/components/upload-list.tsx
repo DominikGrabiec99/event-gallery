@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/format/bytes";
 import { mediaKind } from "@/lib/validation/media";
+import { fitsLimitsNow } from "../messages";
 import type { UploadItem, UploadStatus } from "../queue";
 import type { UploadPayload } from "../transport";
 import { useUploads } from "../upload-context";
@@ -68,7 +69,7 @@ function StatusLine({ item }: { item: UploadItem<UploadPayload> }) {
 }
 
 function Actions({ item }: { item: UploadItem<UploadPayload> }) {
-  const { retry, remove, unlock } = useUploads();
+  const { retry, remove, unlock, limits } = useUploads();
   if (item.status === "done") {
     return (
       <Check aria-label="Wysłano" className="size-5 shrink-0 text-primary" />
@@ -77,7 +78,9 @@ function Actions({ item }: { item: UploadItem<UploadPayload> }) {
   if (item.status === "preparing" || item.status === "uploading") return null;
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {(item.status === "failed" || item.status === "locked") && (
+      {(item.status === "failed" ||
+        item.status === "locked" ||
+        fitsLimitsNow(item, limits)) && (
         <Button
           variant="outline"
           onClick={() => (item.status === "locked" ? unlock() : retry(item.id))}

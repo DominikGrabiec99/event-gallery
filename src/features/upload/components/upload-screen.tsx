@@ -2,6 +2,7 @@
 
 import { ImageUp, LayoutGrid } from "lucide-react";
 import Link from "next/link";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -45,7 +46,12 @@ function RemoveWaitingButton() {
 }
 
 export function UploadScreen({ galleryPath }: { galleryPath: string }) {
-  const { items, uploadOpen, limits } = useUploads();
+  const { items, uploadOpen, limits, refreshLimits } = useUploads();
+  const refusedByLimit = items.some((item) => item.limit);
+  // Organizator mógł podnieść limit: wtedy przy pliku pojawia się „Ponów”.
+  useEffect(() => {
+    if (refusedByLimit) void refreshLimits();
+  }, [refusedByLimit, refreshLimits]);
   const summary = summarizeUploads(items);
   const allSent = summary.total > 0 && summary.done === summary.total;
 

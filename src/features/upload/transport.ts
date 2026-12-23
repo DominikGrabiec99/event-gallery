@@ -257,13 +257,17 @@ export function createUploadProcessor(options: {
       context.setThumbUrl(URL.createObjectURL(info.thumb));
     }
 
+    const refusedByLimit = (message: string) =>
+      new UploadError(message, false, {
+        limit: { durationS: info.durationS },
+      });
     const problem = await options.limits.check((limits) =>
       checkMediaFile(
         { mime, sizeBytes: file.size, durationS: info.durationS },
         limits,
       ),
     );
-    if (problem) throw new UploadError(problem.message, false);
+    if (problem) throw refusedByLimit(problem.message);
     signal.throwIfAborted();
 
     const targets = await apiPost<UploadTargetsResponse>(apiBase, {
@@ -281,6 +285,7 @@ export function createUploadProcessor(options: {
       // Limit obniżono po wczytaniu strony: pobieramy go dla opisów i kolejnych plików.
       if (error instanceof UploadApiError && isFileLimitError(error.code)) {
         void options.limits.refresh();
+        throw refusedByLimit(error.message);
       }
       throw error;
     });

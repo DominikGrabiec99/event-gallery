@@ -98,6 +98,16 @@ async function leaveWaiting(page: Page, context: BrowserContext) {
   return context.newPage();
 }
 
+/** Organizator generuje nowy link; zwraca go. */
+async function rotateLink(admin: Page, panel: string, oldLink: string) {
+  await admin.goto(`${panel}/share`);
+  await admin.waitForLoadState("networkidle");
+  await admin.getByRole("button", { name: "Wygeneruj nowy link" }).click();
+  await admin.getByRole("button", { name: "Tak, nowy link" }).click();
+  await expect(admin.getByTestId("guest-link")).not.toHaveText(oldLink);
+  return (await admin.getByTestId("guest-link").textContent())!.trim();
+}
+
 /** Zawartość magazynu w przeglądarce. */
 const stored = (page: Page) =>
   page.evaluate(async () => {
@@ -193,13 +203,16 @@ test("bez sieci i po nieudanym przejściu: wysyła się z galerii", async ({
   await expect(page.getByText(SAVED)).toBeVisible();
 
   await page.goto(`${guestLink}/gallery`).catch(() => {});
-  await context.setOffline(false);
+  // Przed powrotem sieci: w WebKit nieudane przejście zostawia starą stronę,
+  // która inaczej wysłałaby plik, zanim nowa zdąży go wznowić.
   const files = await holdFiles(page);
+  await context.setOffline(false);
   await page.goto(`${guestLink}/gallery`);
   await expect(notices(page)).toContainText("Wznowiono wysyłanie 1 pliku.", {
     timeout: 15_000,
   });
-  await expect.poll(files.started).toBe(1);
+  // Także próba starej strony, jeśli przeżyła.
+  await expect.poll(files.started).toBeGreaterThan(0);
   await files.release();
   await expect(notices(page)).toContainText("Wysłano 1 zaległy plik.");
   await expectInGallery(page, guestLink, 1);
@@ -379,12 +392,7 @@ test("zamknięte dodawanie zatrzymuje pliki, a otwarcie je wysyła", async ({
 test("po zmianie linku pliki ruszają z nowego", async ({ page, context }) => {
   const { guestLink, panel } = await openUpload(page, "Nowy link");
   const admin = await leaveWaiting(page, context);
-  await admin.goto(`${panel}/share`);
-  await admin.waitForLoadState("networkidle");
-  await admin.getByRole("button", { name: "Wygeneruj nowy link" }).click();
-  await admin.getByRole("button", { name: "Tak, nowy link" }).click();
-  await expect(admin.getByTestId("guest-link")).not.toHaveText(guestLink);
-  const newLink = (await admin.getByTestId("guest-link").textContent())!.trim();
+  const newLink = await rotateLink(admin, panel, guestLink);
 
   const guest = await context.newPage();
   await guest.goto(`${guestLink}/upload`);
@@ -414,4 +422,33 @@ test("usunięcie oczekujących plików nic nie zostawia", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   await expect(page.getByText("Nie wybrano jeszcze plików")).toBeVisible();
   await expectInGallery(page, guestLink, 0);
+});
+
+test("stara karta wstrzymana po zmianie linku nie blokuje nowej", async ({
+  page,
+  context,
+}) => {
+  const { guestLink, panel } = await openUpload(page, "Stara karta");
+  // Rejestracja w starej karcie czeka, aż organizator zmieni link.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/uploads$/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await pick(page, "photo.jpg");
+  await expect(page.getByText(SAVED)).toBeVisible();
+
+  const admin = await context.newPage();
+  const newLink = await rotateLink(admin, panel, guestLink);
+  release();
+  await expect(notices(page)).toContainText(
+    "Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy 1 plik.",
+  );
+
+  const fresh = await context.newPage();
+  await fresh.goto(`${newLink}/upload`);
+  await sentAll(fresh, 1);
+  await expect(row(page, "photo.jpg")).toHaveCount(0);
+  await expectInGallery(fresh, newLink, 1);
 });

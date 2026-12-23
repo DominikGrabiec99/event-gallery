@@ -1,5 +1,7 @@
 /** Teksty o niewysłanych plikach (pasek i karta postępu), z odmianą liczebników. */
 import { pluralPl } from "@/lib/format/plural";
+import type { GuestLimits } from "@/lib/validation/limits";
+import { checkMediaFile } from "@/lib/validation/media";
 import { isPending, isUnsent, type UploadItem } from "./queue";
 import type { RestoreState } from "./restore";
 import type { UploadPayload } from "./transport";
@@ -30,8 +32,29 @@ export function durabilityMessage(items: Items, states: States): string {
 
 export type Notice = { text: string; canReopen?: boolean };
 
-export function staleLinkMessage(files: number): string {
-  return `Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy ${count(files, FILES)}.`;
+/** Obiecujemy tylko pliki zapisane w telefonie (albo już wysłane). */
+export function staleLinkMessage(safe: number, unsaved: number): string {
+  const open = "Link się zmienił. Otwórz nowy link albo kod QR";
+  const promise = safe
+    ? `${open}, a wyślemy ${count(safe, FILES)}.`
+    : `${open}.`;
+  if (!unsaved) return promise;
+  return `${promise} ${count(unsaved, ["pliku", "plików", "plików"])} nie zapisaliśmy w telefonie. Dodaj ${unsaved === 1 ? "go" : "je"} tam ponownie.`;
+}
+
+/** Odrzucony przez limit, który organizator zdążył od tego czasu podnieść. */
+export function fitsLimitsNow(
+  item: UploadItem<UploadPayload>,
+  limits: GuestLimits,
+): boolean {
+  const { limit, payload, sizeBytes } = item;
+  return (
+    limit !== undefined &&
+    checkMediaFile(
+      { mime: payload.mime, sizeBytes, durationS: limit.durationS },
+      limits,
+    ) === null
+  );
 }
 
 /** Linie paska na stronach wydarzenia. */
@@ -44,17 +67,24 @@ export function uploadNotices(
   const gone = items.filter((item) => item.status === "gone");
   const closed = items.filter((item) => item.status === "closed");
   const resumed = items.filter((item) => restored.resumed.has(item.id));
-  const resuming = resumed.filter(
+  const active = resumed.filter(
     (item) =>
       isPending(item) && item.status !== "gone" && item.status !== "closed",
-  ).length;
+  );
+  const offline =
+    active.length > 0 && active.every((item) => item.status === "offline");
+  // Liczba początkowa, żeby czytnik nie ogłaszał każdego pliku.
+  const resuming = active.length && !offline ? resumed.length : 0;
   const sent = resumed.filter((item) => item.status === "done").length;
   const lost = items.filter(
     (item) => item.payload.unclaimed && item.status === "rejected",
   ).length;
 
   if (gone.length) {
-    notices.push({ text: staleLinkMessage(gone.length) });
+    const safe = gone.filter(
+      (item) => item.payload.sent || states.get(item.id) === "saved",
+    ).length;
+    notices.push({ text: staleLinkMessage(safe, gone.length - safe) });
   }
   if (closed.length) {
     const n = closed.length;
@@ -67,7 +97,13 @@ export function uploadNotices(
       canReopen: true,
     });
   }
-  if (resuming) {
+  if (offline) {
+    const n = active.length;
+    const verb = pluralPl(n, ["czeka", "czekają", "czeka"]);
+    notices.push({
+      text: `Brak internetu. ${count(n, FILES)} ${verb} na połączenie.`,
+    });
+  } else if (resuming) {
     notices.push({
       text: `Wznowiono wysyłanie ${count(resuming, ["pliku", "plików", "plików"])}.`,
     });

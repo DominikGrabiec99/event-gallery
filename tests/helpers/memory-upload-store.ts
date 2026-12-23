@@ -1,9 +1,13 @@
-import { splitRecords, type UploadStore } from "@/features/upload/store";
+import {
+  isExpired,
+  validRecords,
+  type UploadStore,
+} from "@/features/upload/store";
 import type { UploadRecord } from "@/lib/validation/upload-record";
 
 /**
  * Magazyn w pamięci o zachowaniu jak IndexedDB (idb.ts sprawdzają e2e):
- * operacje w kolejności zlecenia, kopie rekordów, sprzątanie przy odczycie.
+ * operacje w kolejności zlecenia, kopie rekordów, to samo sprzątanie.
  * `fail` / `hang` udają brak miejsca i zawieszoną bazę.
  */
 export function createMemoryUploadStore() {
@@ -23,9 +27,7 @@ export function createMemoryUploadStore() {
     return Promise.resolve(run());
   }
 
-  const valid = () => splitRecords([...records]);
-  const find = (id: string) =>
-    valid().records.find((record) => record.id === id) ?? null;
+  const find = (id: string) => validRecords([records.get(id)])[0] ?? null;
   const drop = (id: string) => {
     records.delete(id);
     files.delete(id);
@@ -33,13 +35,17 @@ export function createMemoryUploadStore() {
 
   const store: UploadStore = {
     list: () =>
-      operation("list", () => {
-        const { records: found, broken } = valid();
-        broken.forEach((id) => records.delete(id));
+      operation("list", () =>
+        structuredClone(validRecords([...records.values()])),
+      ),
+    sweep: (cutoff) =>
+      operation("sweep", () => {
+        for (const [id, value] of records) {
+          if (isExpired(value, cutoff)) records.delete(id);
+        }
         for (const id of files.keys()) {
           if (!records.has(id)) files.delete(id);
         }
-        return structuredClone(found);
       }),
     put: (next) =>
       operation("put", () => {
@@ -51,7 +57,9 @@ export function createMemoryUploadStore() {
       operation("update", () => {
         const found = find(id);
         const next = found && change(structuredClone(found));
-        if (next) records.set(id, next);
+        if (next) {
+          records.set(id, { ...(records.get(id) as object), ...next });
+        }
         return found;
       }),
     putFile: (id, file) =>

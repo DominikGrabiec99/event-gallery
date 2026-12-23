@@ -4,6 +4,7 @@ import { LoaderCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field-error";
 import { Progress } from "@/components/ui/progress";
+import { fitsLimitsNow } from "@/features/upload/messages";
 import type { UploadItem } from "@/features/upload/queue";
 import type { UploadPayload } from "@/features/upload/transport";
 import { useUploads } from "@/features/upload/upload-context";
@@ -25,7 +26,7 @@ export function DraftWishCard({
   upload: UploadItem<UploadPayload>;
   onResolved: () => void;
 }) {
-  const { retry, remove, unlock } = useUploads();
+  const { retry, remove, unlock, limits } = useUploads();
   const { busy, error, run } = useAsyncAction();
   const draft = upload.payload.wish!;
   const wishId = draft.id;
@@ -62,7 +63,7 @@ export function DraftWishCard({
             {upload.message ?? "Nie udało się wysłać załącznika."}
           </p>
           <div className="flex flex-wrap gap-2">
-            {upload.status === "failed" && (
+            {(upload.status === "failed" || fitsLimitsNow(upload, limits)) && (
               <Button
                 variant="outline"
                 onClick={() => retry(upload.id)}

@@ -44,6 +44,10 @@ export function createUploadVault(
   const refused = new Map<string, { file: File; first: boolean }>();
   /** Załączniki formularza także w pamięci, gdyby magazyn nie działał. */
   const held = new Map<string, File>();
+  /** Opis pliku dodanego tutaj, którego nie udało się (jeszcze) zapisać. */
+  const unwritten = new Set<string>();
+  /** Rekordy, które widzieliśmy w magazynie: ich brak to czyjaś decyzja. */
+  const known = new Set<string>();
   let writing = false;
   /** Magazyn nie odpowiada: kolejne próby nie czekają. */
   let hung = false;
@@ -186,27 +190,40 @@ export function createUploadVault(
     );
   }
 
+  /**
+   * Plik należy do innej karty. Rekord ze starym właścicielem, który dodała ta
+   * karta, ale nie zdołała nadpisać, nadal jest nasz.
+   */
+  function isForeign(record: UploadRecord): boolean {
+    return record.owner !== tabId() && !unwritten.has(record.id);
+  }
+
   const journal: UploadJournal = {
     async begin(id) {
       const me = tabId();
-      const found = attempt(
+      const read = attempt<{ record: UploadRecord | null } | null>(
         () =>
-          store.update(id, (record) =>
-            record.owner === me
-              ? { ...record, interruptions: record.interruptions + 1 }
-              : null,
-          ),
+          store
+            .update(id, (record) =>
+              record.owner === me
+                ? { ...record, interruptions: record.interruptions + 1 }
+                : null,
+            )
+            .then((record) => ({ record })),
         null,
         waits.attempt,
       );
       if (hung) return true;
-      const record = await found;
-      return !record || record.owner === me;
+      const result = await read;
+      // Magazyn nie odpowiedział: wysyłamy, duplikaty wyklucza serwer.
+      if (!result) return true;
+      // Był i zniknął: ktoś go wysłał albo usunął w innej karcie.
+      return result.record ? !isForeign(result.record) : !known.has(id);
     },
     end: (id) => void patch(id, { interruptions: 0 }),
     progress(id, { mediaId, sent }) {
-      // Wysłanego nie trzeba już zapisywać.
-      if (sent && waiting.delete(id)) setState(id, "saved");
+      // Zapis zawartości trwa dalej: do potwierdzenia serwer może jej
+      // jeszcze zażądać.
       void patch(id, { mediaId, sent });
     },
     readCopy: (id) => {
@@ -220,8 +237,8 @@ export function createUploadVault(
    * Metadane wszystkich od razu (jedna transakcja), zawartość po jednym.
    * Rozstrzyga się po zapisie metadanych (albo jego porażce).
    */
-  function add(uploads: NewUpload[]): Promise<unknown> {
-    if (uploads.length === 0) return Promise.resolve();
+  function add(uploads: NewUpload[]): Promise<boolean> {
+    if (uploads.length === 0) return Promise.resolve(true);
     const meta = save(
       uploads.map(({ record }) => ({
         ...record,
@@ -232,18 +249,41 @@ export function createUploadVault(
     );
     for (const { record, file } of uploads) {
       held.delete(record.id);
+      unwritten.add(record.id);
       if (states.get(record.id) === "saved") continue;
       writeLater(record.id, file, Boolean(record.wish), meta);
     }
     return meta.then((saved) => {
-      if (saved) return;
-      for (const { record } of uploads) setState(record.id, "unsaved");
+      for (const { record } of uploads) {
+        if (saved) {
+          unwritten.delete(record.id);
+          known.add(record.id);
+        } else {
+          setState(record.id, "unsaved");
+        }
+      }
+      return saved;
     });
   }
 
-  /** Rekordy z telefonu; pusta lista, gdy magazyn nie działa. */
-  function list(): Promise<UploadRecord[]> {
-    return attempt(() => store.list(), [], waits.list);
+  /** Rekordy z telefonu; null, gdy magazyn nie działa. */
+  function list(): Promise<UploadRecord[] | null> {
+    return attempt<UploadRecord[] | null>(() => store.list(), null, waits.list);
+  }
+
+  /**
+   * Czy zawartość jest w telefonie. Sam plik rozstrzyga, nie znacznik: karta
+   * mogła zginąć między zapisem pliku a jego oznaczeniem.
+   */
+  async function isStored(record: UploadRecord): Promise<boolean> {
+    if (record.file !== "pending") return record.file === "stored";
+    const file = await attempt(
+      () => store.getFile(record.id),
+      null,
+      waits.metadata,
+    );
+    if (file) void patch(record.id, { file: "stored" });
+    return file !== null;
   }
 
   return {
@@ -253,6 +293,13 @@ export function createUploadVault(
     add,
     list,
     remove,
+    isForeign,
+    isStored,
+    /** Czy ta karta widziała rekord w magazynie. */
+    existed: (id: string) => known.has(id),
+    sweep(cutoff: number): void {
+      void attempt(() => store.sweep(cutoff), undefined, waits.list);
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -271,8 +318,13 @@ export function createUploadVault(
     async heldAttachment(
       id: string,
     ): Promise<{ sending: boolean; file: File | null }> {
-      const record = (await list()).find((entry) => entry.id === id);
+      const record = (await list())?.find((entry) => entry.id === id);
       const sending = record !== undefined && record.state !== "form";
+      // Formularz przechodzi do tej karty, także po innej, już zamkniętej.
+      if (record?.state === "form") {
+        known.add(id);
+        void patch(id, { owner: tabId() });
+      }
       const file = sending ? null : await journal.readCopy(id);
       if (file) {
         held.set(id, file);
@@ -292,11 +344,13 @@ export function createUploadVault(
         null,
         waits.metadata,
       );
+      if (found?.owner === from) known.add(id);
       return found?.owner === from;
     },
 
     /** Plik odtworzony z telefonu. */
     adopt(id: string, stored: boolean): void {
+      known.add(id);
       setState(id, stored ? "saved" : "unsaved");
     },
 
@@ -306,7 +360,11 @@ export function createUploadVault(
 
     /** Gość nacisnął „Ponów”. */
     retry(id: string): void {
-      void patch(id, { state: "waiting", interruptions: 0 });
+      void patch(id, {
+        state: "waiting",
+        interruptions: 0,
+        limit: undefined,
+      });
     },
 
     /** Kolejka rozliczyła plik. */
@@ -314,7 +372,14 @@ export function createUploadVault(
       if (item.status === "done") return remove([item.id]);
       // Cudzego rekordu (plik mógł jeszcze przetrwać w innej karcie) nie ruszamy.
       if (item.payload.unclaimed) return;
-      if (item.status === "rejected") {
+      if (item.limit) {
+        // Zawartość zostaje: po podniesieniu limitu można ponowić.
+        void patch(item.id, {
+          state: "rejected",
+          message: item.message,
+          limit: item.limit,
+        });
+      } else if (item.status === "rejected") {
         forgetFile(item.id);
         void patch(item.id, {
           state: "rejected",

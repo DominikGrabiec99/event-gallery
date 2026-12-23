@@ -29,3 +29,13 @@ export function saveWishDraft(eventId: string, changes: Partial<WishDraft>) {
 export function clearWishDraft(eventId: string) {
   removeLocal(key(eventId));
 }
+
+/**
+ * Załącznik dotarł: formularz, którego nie zdążyliśmy wyczyścić (ubita karta),
+ * nie może wrócić z prośbą o ten sam wpis.
+ */
+export function finishWishDraft(eventId: string, uploadId: string) {
+  if (readWishDraft(eventId).attachment?.uploadId === uploadId) {
+    clearWishDraft(eventId);
+  }
+}

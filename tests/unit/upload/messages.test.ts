@@ -58,6 +58,30 @@ describe("uploadNotices", () => {
     ]);
     expect(texts(items(3, "queued"))).toEqual([]);
   });
+
+  it("przy zmienionym linku obiecuje tylko zapisane", () => {
+    const gone = items(3, "gone");
+    expect(texts(gone, [], 0, new Map([["gone-0", "saved"]]))).toEqual([
+      "Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy 1 plik. 2 plików nie zapisaliśmy w telefonie. Dodaj je tam ponownie.",
+    ]);
+    expect(texts(items(1, "gone"), [], 0, new Map())).toEqual([
+      "Link się zmienił. Otwórz nowy link albo kod QR. 1 pliku nie zapisaliśmy w telefonie. Dodaj go tam ponownie.",
+    ]);
+  });
+
+  it.each([
+    [1, "Brak internetu. 1 plik czeka na połączenie."],
+    [2, "Brak internetu. 2 pliki czekają na połączenie."],
+    [5, "Brak internetu. 5 plików czeka na połączenie."],
+  ])("odtworzone bez sieci (%i)", (count, text) => {
+    const offline = items(count, "offline");
+    expect(texts(offline, offline)).toEqual([text]);
+  });
+
+  it("liczba wznowionych nie zmienia się z każdym plikiem", () => {
+    const list = [...items(4, "done"), ...items(1, "uploading")];
+    expect(texts(list, list)).toEqual(["Wznowiono wysyłanie 5 plików."]);
+  });
 });
 
 describe("durabilityMessage", () => {

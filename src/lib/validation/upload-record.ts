@@ -2,6 +2,12 @@
  * To, co przeglądarka trzyma o niewysłanych plikach i wpisie (IndexedDB,
  * localStorage). Sprawdzane przy odczycie: starsza albo uszkodzona zawartość
  * nie może wywrócić strony.
+ *
+ * ZGODNOŚĆ WSTECZ: w telefonach czekają zdjęcia zapisane przez starsze wersje
+ * (i karty ze starszym kodem czytają zapisy nowszych). Nowe pole musi być
+ * `optional()`, istniejącego nie wolno usunąć, zmienić mu nazwy ani typu, a do
+ * `enum` nie dodajemy wartości bez obsługi w starym kodzie. `createdAt`
+ * (liczba) zostaje zawsze: po nim sprzątamy to, czego nie umiemy odczytać.
  */
 import { z } from "zod";
 import { idSchema } from "./common";
@@ -26,6 +32,8 @@ export const uploadRecordSchema = z.object({
   /** `form` = załącznik niewysłanego jeszcze wpisu. */
   state: z.enum(["form", "waiting", "manual", "rejected"]),
   message: z.string().optional(),
+  /** Odrzucony przez limit wydarzenia: zostaje do ponowienia po jego zmianie. */
+  limit: z.object({ durationS: z.number().optional() }).optional(),
   mediaId: z.string().optional(),
   /** Oryginał dotarł do storage. */
   sent: z.boolean().optional(),

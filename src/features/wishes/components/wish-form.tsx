@@ -261,10 +261,14 @@ export function WishForm({
           wish: { id: wishId, guestName, body: text },
         });
         // Formularz czyścimy dopiero, gdy załącznik jest opisany jako
-        // wysyłany: inaczej ubicie karty zgubiłoby go po cichu.
-        await withTimeout(queued, DESCRIBE_MS, undefined);
+        // wysyłany: inaczej ubicie karty zgubiłoby go po cichu. Gdy się nie
+        // da, zostaje, a wyczyści go dotarcie pliku.
+        if (await withTimeout(queued, DESCRIBE_MS, false)) {
+          clearWishDraft(eventId);
+        }
+      } else {
+        clearWishDraft(eventId);
       }
-      clearWishDraft(eventId);
       router.push(listPath);
     } catch (error) {
       // Włączono hasło: pokazujemy ekran hasła (wpis jest już zapamiętany).

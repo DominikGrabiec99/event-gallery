@@ -23,11 +23,16 @@ export function readPdfPages(data: Buffer): PdfPage[] {
     ].map(([, id, body]) => [id, body]),
   );
   const content = (id: string) => {
-    const stream = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(
-      objects.get(id) ?? "",
-    );
+    const object = objects.get(id) ?? "";
+    const stream = /\/Length (\d+)\b[\s\S]*?stream\r?\n/.exec(object);
     if (!stream) throw new Error(`Brak strumienia ${id}`);
-    const bytes = Buffer.from(stream[1], "latin1");
+    // Po długości, nie do „endstream”: skompresowane dane mogą kończyć się
+    // bajtem 0x0D, który wyglądałby na część końca wiersza.
+    const start = stream.index + stream[0].length;
+    const bytes = Buffer.from(
+      object.slice(start, start + Number(stream[1])),
+      "latin1",
+    );
     return inflateSync(bytes).toString("latin1");
   };
   return [...objects.values()]

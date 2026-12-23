@@ -32,7 +32,11 @@ export type UploadItem<T = unknown> = {
   attempts: number;
   /** „failed”, którego nie wolno ponowić samemu po powrocie na stronę. */
   manual?: boolean;
+  /** „rejected” przez limit wydarzenia: można ponowić po jego zmianie. */
+  limit?: LimitRefusal;
 };
+
+export type LimitRefusal = { durationS?: number };
 
 /** Przeszkoda, przez którą kolejka czeka zamiast odrzucać pliki. */
 export type HoldReason = "password" | "closed" | "gone";
@@ -51,11 +55,17 @@ export class UploadError extends Error {
   readonly manual?: boolean;
   /** Plikiem zajmuje się już ktoś inny: znika z tej kolejki. */
   readonly dropped?: boolean;
+  readonly limit?: LimitRefusal;
 
   constructor(
     message: string,
     readonly retryable: boolean,
-    options: { hold?: HoldReason; manual?: boolean; dropped?: boolean } = {},
+    options: {
+      hold?: HoldReason;
+      manual?: boolean;
+      dropped?: boolean;
+      limit?: LimitRefusal;
+    } = {},
   ) {
     super(message);
     this.name = "UploadError";
@@ -93,6 +103,7 @@ export type QueueEntry<T> = {
   rejectMessage?: string;
   /** Plik czekający na ręczne „Ponów”. */
   manualMessage?: string;
+  limit?: LimitRefusal;
 };
 
 const DEFAULT_BACKOFF_MS = [1_000, 3_000, 10_000, 30_000] as const;
@@ -161,12 +172,18 @@ export class UploadQueue<T> {
             : "queued",
         message: entry.rejectMessage ?? entry.manualMessage,
         manual: Boolean(entry.manualMessage),
+        limit: entry.limit,
         progress: 0,
         attempts: 0,
       }));
     this.items = [...this.items, ...added];
     this.emit();
     this.pump();
+  }
+
+  /** Serwer odmawia tej karcie: sama niczego nowego nie wyśle. */
+  get isHeld(): boolean {
+    return this.hold !== null;
   }
 
   /** Wraca do widoku z dostępem: działa tylko, gdy kolejka czeka na hasło. */
@@ -189,11 +206,12 @@ export class UploadQueue<T> {
 
   retry(id: string): void {
     const item = this.find(id);
-    if (item?.status !== "failed") return;
+    if (item?.status !== "failed" && !item?.limit) return;
     this.update(id, {
       status: "queued",
       attempts: 0,
       manual: false,
+      limit: undefined,
       message: undefined,
       progress: 0,
     });
@@ -311,6 +329,7 @@ export class UploadQueue<T> {
       this.update(id, {
         status: uploadError.manual ? "failed" : "rejected",
         manual: uploadError.manual,
+        limit: uploadError.limit,
         message: uploadError.message,
         progress: 0,
       });

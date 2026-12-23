@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
 import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { fetchGuestLimits } from "@/features/events/api-client";
+import { finishWishDraft } from "@/features/wishes/drafts";
 import { getGuestId, getGuestName } from "@/lib/guest/identity";
 import { randomUuid } from "@/lib/utils/uuid";
 import type { GuestLimits } from "@/lib/validation/limits";
@@ -52,8 +53,11 @@ type UploadsValue = {
   /** Które pliki są już zapisane w telefonie. */
   saveStates: ReadonlyMap<string, SaveState>;
   restored: RestoreState;
-  /** Kończy się, gdy pliki są już opisane w telefonie (albo się nie da). */
-  addFiles(files: Iterable<File>, options?: AddOptions): Promise<unknown>;
+  /**
+   * true, gdy pliki są opisane w telefonie jako wysyłane albo nie ma tam
+   * niczego, z czego dałoby się je odzyskać (formularz można wyczyścić).
+   */
+  addFiles(files: Iterable<File>, options?: AddOptions): Promise<boolean>;
   retry(id: string): void;
   /** Usuwa plik z kolejki i z telefonu; trwającą wysyłkę przerywa. */
   remove(id: string): void;
@@ -75,6 +79,7 @@ function createUploads(
   token: string,
   eventId: string,
   initialLimits: GuestLimits,
+  server: { open: boolean; uploadOpen: boolean },
 ) {
   const limitsStore = createLimitsStore(initialLimits, () =>
     fetchGuestLimits(token),
@@ -92,10 +97,22 @@ function createUploads(
       return () => clearTimeout(timer);
     },
     canFinish: (item) => Boolean(item.payload.mediaId),
-    onSettled: (item) => vault.settle(item),
+    onSettled: (item) => {
+      const done = item.status === "done";
+      // Przed usunięciem rekordu: formularz nie może wrócić po tym pliku.
+      if (done && item.payload.wish) finishWishDraft(eventId, item.id);
+      vault.settle(item);
+      if (done) restorer.announceChange();
+    },
   });
-  const restorer = createUploadRestorer({ eventId, token, queue, vault });
-  return { queue, limitsStore, vault, restorer };
+  const restorer = createUploadRestorer({
+    eventId,
+    token,
+    queue,
+    vault,
+    canSend: () => server.open && server.uploadOpen,
+  });
+  return { queue, limitsStore, vault, restorer, server };
 }
 
 /**
@@ -119,9 +136,13 @@ export function UploadProvider({
   uploadOpen: boolean;
   children: React.ReactNode;
 }) {
-  const [{ queue, limitsStore, vault, restorer }] = useState(() =>
-    createUploads(token, eventId, serverLimits),
+  const [{ queue, limitsStore, vault, restorer, server }] = useState(() =>
+    createUploads(token, eventId, serverLimits, { open, uploadOpen }),
   );
+  // Przed startem przejmowania plików (kolejność efektów).
+  useEffect(() => {
+    Object.assign(server, { open, uploadOpen });
+  }, [server, open, uploadOpen]);
   // Nowe propsy = serwer wyrenderował layout ponownie.
   useEffect(() => limitsStore.set(serverLimits), [limitsStore, serverLimits]);
   const limits = useSyncExternalStore(
@@ -166,7 +187,7 @@ export function UploadProvider({
     const online = () => queue.setOnline(true);
     const offline = () => queue.setOnline(false);
     const returned = () => {
-      if (document.visibilityState === "visible") void restorer.releaseLost();
+      if (document.visibilityState === "visible") void restorer.resume();
     };
     // Zwykłe wyjście (przeładowanie, zamknięcie) to nie ubicie karty.
     const leaving = () => {
@@ -190,7 +211,10 @@ export function UploadProvider({
   }, [queue, vault, restorer]);
 
   useVisibleInterval(() => {
-    if (restorer.getState().elsewhere > 0) void restorer.scan();
+    const unsure =
+      restorer.getState().elsewhere > 0 ||
+      queue.getSnapshot().some((item) => item.payload.unclaimed);
+    if (unsure) void restorer.scan();
   }, ELSEWHERE_CHECK_MS);
 
   // Ostrzeżenie przed zamknięciem karty, gdy są niewysłane pliki.
@@ -232,6 +256,10 @@ export function UploadProvider({
         return { file, id, ...describe(file, id, "waiting", options?.wish) };
       });
       // Zapis przed kolejką, żeby każda zmiana trafiała w istniejący rekord.
+      // Załącznik formularza zapisany już w telefonie da się stamtąd odzyskać.
+      const kept =
+        options?.id !== undefined &&
+        vault.getStates().get(options.id) === "saved";
       const described = vault.add(
         picked.flatMap(({ file, record }) =>
           record ? [{ file, record }] : [],
@@ -257,7 +285,7 @@ export function UploadProvider({
                 ?.message,
         })),
       );
-      return described;
+      return described.then((saved) => saved || !kept);
     },
     [queue, vault, limitsStore, describe],
   );

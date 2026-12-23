@@ -51,16 +51,31 @@ describe("zapis plików", () => {
     }
   });
 
-  it("wysłanego pliku nie zapisuje, a usunięty nie zostawia śladu", async () => {
+  it("po PUT, przed potwierdzeniem, zapis nie wypada z kolejki", async () => {
     const { memory, vault } = setup();
-    const [sent, removed] = [newUpload(), newUpload({ name: "b" })];
-    vault.add([sent, removed]);
-    vault.journal.progress(sent.record.id, { mediaId: "m", sent: true });
-    vault.remove([removed.record.id]);
+    const [big, small] = [
+      newUpload({ bytes: "x".repeat(20) }),
+      newUpload({ name: "b", bytes: "x" }),
+    ];
+    vault.add([big, small]);
+    vault.journal.progress(big.record.id, { mediaId: "m", sent: true });
+    expect(vault.getStates().get(big.record.id)).toBe("saving");
+    await settle();
+    expect(memory.files.has(big.record.id)).toBe(true);
+    expect(memory.get(big.record.id)).toMatchObject({
+      file: "stored",
+      sent: true,
+    });
+  });
+
+  it("usunięty w kolejce do zapisu nie zostawia śladu", async () => {
+    const { memory, vault } = setup();
+    const upload = newUpload();
+    vault.add([upload]);
+    vault.remove([upload.record.id]);
     await settle();
     expect(memory.files.size).toBe(0);
-    expect([...memory.records.keys()]).toEqual([sent.record.id]);
-    expect(vault.getStates().get(sent.record.id)).toBe("saved");
+    expect(memory.records.size).toBe(0);
   });
 
   it("brak miejsca: praca z pamięci, ponowna próba po zwolnieniu rekordu", async () => {
@@ -94,6 +109,7 @@ describe("zapis plików", () => {
         "getFile",
         "removeFile",
         "remove",
+        "sweep",
       ] as const) {
         memory.faults[fault].add(name);
       }
@@ -105,7 +121,7 @@ describe("zapis plików", () => {
       vault.journal.progress(id, { mediaId: "m", sent: false });
       vault.journal.end(id);
       expect(await vault.journal.readCopy(id)).toBeNull();
-      expect(await vault.list()).toEqual([]);
+      expect(await vault.list()).toBeNull();
       expect(await vault.claim(id, "inna", "t")).toBe(false);
       await new Promise((resolve) => setTimeout(resolve, 80));
       expect(vault.getStates().get(id)).toBe("unsaved");
@@ -170,19 +186,58 @@ describe("rozliczenie i próby", () => {
   });
 });
 
-describe("uszkodzony magazyn", () => {
-  it("uszkodzony rekord i plik bez rekordu są usuwane przy odczycie", async () => {
+describe("nieczytelne rekordy", () => {
+  it("rekord z nowszej wersji zostaje razem z plikiem do 30 dni", async () => {
     const { memory, vault } = setup();
-    const good = newUpload();
-    vault.add([good]);
+    const upload = newUpload();
+    const { id, createdAt } = upload.record;
+    vault.add([upload]);
     await settle();
-    memory.records.set("zly", { id: "zly", state: "?" });
-    memory.files.set("sierota", good.file);
-    expect((await vault.list()).map((record) => record.id)).toEqual([
-      good.record.id,
-    ]);
-    expect([...memory.records.keys()]).toEqual([good.record.id]);
-    expect([...memory.files.keys()]).toEqual([good.record.id]);
+    memory.records.set(id, {
+      ...(memory.records.get(id) as object),
+      state: "paused",
+    });
+    memory.files.set("sierota", upload.file);
+
+    expect(await vault.list()).toEqual([]);
+    vault.sweep(createdAt - 1);
+    await settle();
+    expect([...memory.records.keys()]).toEqual([id]);
+    expect([...memory.files.keys()]).toEqual([id]);
+
+    vault.sweep(createdAt + 1);
+    await settle();
+    expect(memory.records.size).toBe(0);
+    expect(memory.files.size).toBe(0);
+  });
+
+  it("zmiana rekordu zachowuje pola, których ta wersja nie zna", async () => {
+    const { memory, vault } = setup();
+    const upload = newUpload();
+    const { id } = upload.record;
+    vault.add([upload]);
+    await settle();
+    memory.records.set(id, {
+      ...(memory.records.get(id) as object),
+      fromFuture: 1,
+    });
+    await vault.journal.begin(id);
+    expect(memory.records.get(id)).toMatchObject({
+      fromFuture: 1,
+      interruptions: 1,
+    });
+  });
+});
+
+describe("rekord, który zniknął", () => {
+  it("usunięty gdzie indziej nie jest wysyłany; nigdy niezapisany tak", async () => {
+    const { memory, vault } = setup();
+    const upload = newUpload();
+    vault.add([upload]);
+    await settle();
+    await memory.store.remove([upload.record.id]);
+    expect(await vault.journal.begin(upload.record.id)).toBe(false);
+    expect(await vault.journal.begin(crypto.randomUUID())).toBe(true);
   });
 });
 
@@ -206,6 +261,31 @@ describe("załącznik formularza", () => {
     expect(memory.log).toHaveLength(1);
     expect(memory.get(id)).toMatchObject({ state: "waiting", file: "stored" });
     expect((await reloaded.heldAttachment(id)).sending).toBe(true);
+  });
+
+  it("z zamkniętej karty: nieudany zapis opisu nie odbiera pliku", async () => {
+    const { memory, vault } = setup();
+    const upload = newUpload({ owner: "martwa", state: "form" });
+    const { id } = upload.record;
+    createUploadVault(memory.store).hold(upload);
+    await settle();
+    expect((await vault.heldAttachment(id)).file).toBe(upload.file);
+    await settle();
+    expect(memory.get(id)?.owner).toBe("tab");
+
+    // Brak miejsca, a właściciel w magazynie nadal obcy.
+    await memory.store.update(id, (record) => ({
+      ...record,
+      owner: "martwa",
+    }));
+    memory.faults.fail.add("put");
+    const described = vault.add([
+      { ...upload, record: { ...upload.record, owner: "tab" } },
+    ]);
+    expect(await vault.journal.begin(id)).toBe(true);
+    expect(await described).toBe(false);
+    expect(await vault.journal.begin(id)).toBe(true);
+    expect(vault.isForeign(memory.get(id)!)).toBe(false);
   });
 
   it("zostaje w pamięci, gdy magazyn nie działa", async () => {
