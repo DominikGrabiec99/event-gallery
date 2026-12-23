@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, lt, or, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
   encodeCursor,
@@ -10,10 +10,14 @@ import {
 
 type FeedColumns = { publishedAt: SQLiteColumn; id: SQLiteColumn };
 
-/** Warunki `since` / kursora dla list sortowanych po (publishedAt, id) malejąco. */
+/**
+ * Warunki `since` / kursora dla list sortowanych po (publishedAt, id), domyślnie
+ * malejąco; `ascending` = od najstarszych.
+ */
 export function feedConditions(
   columns: FeedColumns,
   query: { cursor?: FeedCursor; since?: number },
+  { ascending = false } = {},
 ): SQL[] {
   const conditions: SQL[] = [];
   if (query.since !== undefined) {
@@ -22,18 +26,20 @@ export function feedConditions(
   }
   if (query.cursor) {
     const { publishedAt, id } = query.cursor;
+    const past = ascending ? gt : lt;
     conditions.push(
       or(
-        lt(columns.publishedAt, publishedAt),
-        and(eq(columns.publishedAt, publishedAt), lt(columns.id, id)),
+        past(columns.publishedAt, publishedAt),
+        and(eq(columns.publishedAt, publishedAt), past(columns.id, id)),
       )!,
     );
   }
   return conditions;
 }
 
-export function feedOrder(columns: FeedColumns) {
-  return [desc(columns.publishedAt), desc(columns.id)] as const;
+export function feedOrder(columns: FeedColumns, { ascending = false } = {}) {
+  const order = ascending ? asc : desc;
+  return [order(columns.publishedAt), order(columns.id)] as const;
 }
 
 /** Pobierz FEED_PAGE_SIZE + 1 rekordów; ten nadmiarowy mówi, czy jest następna strona. */

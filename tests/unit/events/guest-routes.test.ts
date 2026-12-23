@@ -3,8 +3,6 @@
  * wywołany bez ciasteczka dla wydarzenia z hasłem odpowiada 401. Nowe trasy
  * trafiają tu same.
  */
-import { readdirSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -13,6 +11,7 @@ import {
 } from "@/features/events/password";
 import type { Db } from "@/lib/db/client";
 import { createTestDb, createTestStorage, seedEvent } from "../../helpers/db";
+import { findRoutes } from "../../helpers/routes";
 
 const state = vi.hoisted(() => ({
   db: null as unknown,
@@ -30,18 +29,10 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-const API = fileURLToPath(new URL("../../../src/app/api/e", import.meta.url));
 /** Jedyna trasa, która celowo omija blokadę. */
 const ACCESS_ROUTE = "[token]/access/route.ts";
-const routes = readdirSync(API, { recursive: true, encoding: "utf8" })
-  .filter((file) => /(^|\/)route\.[jt]sx?$/.test(file))
-  .filter((file) => file !== ACCESS_ROUTE);
-
-const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
-type Handler = (
-  request: NextRequest,
-  ctx: { params: Promise<Record<string, string>> },
-) => Promise<Response>;
+const api = findRoutes("api/e");
+const routes = api.routes.filter((file) => file !== ACCESS_ROUTE);
 
 let ctx: Awaited<ReturnType<typeof createTestDb>>;
 let token: string;
@@ -56,30 +47,18 @@ beforeAll(async () => {
 });
 afterAll(() => ctx.dispose());
 
-async function handlers(file: string) {
-  const route = (await import(pathToFileURL(`${API}/${file}`).href)) as Record<
-    string,
-    Handler
-  >;
-  return METHODS.filter((method) => method in route).map((method) => ({
-    method,
-    call: () =>
-      route[method](
-        new NextRequest(`http://localhost/api/e/${token}`, { method }),
-        {
-          // Każdy parametr ścieżki poza tokenem to identyfikator (UUID).
-          params: Promise.resolve(
-            Object.fromEntries(
-              [...file.matchAll(/\[(\w+)\]/g)].map(([, name]) => [
-                name,
-                name === "token" ? token : crypto.randomUUID(),
-              ]),
-            ),
-          ),
-        },
-      ),
-  }));
-}
+const handlers = (file: string) =>
+  api.handlers(
+    file,
+    (method) => new NextRequest(`http://localhost/api/e/${token}`, { method }),
+    // Każdy parametr ścieżki poza tokenem to identyfikator (UUID).
+    Object.fromEntries(
+      [...file.matchAll(/\[(\w+)\]/g)].map(([, name]) => [
+        name,
+        name === "token" ? token : crypto.randomUUID(),
+      ]),
+    ),
+  );
 
 describe("trasy gościa bez hasła", () => {
   it("lista plików obejmuje znane trasy", () => {

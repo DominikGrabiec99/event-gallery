@@ -19,21 +19,26 @@ export function downloadFilename(file: {
 }
 
 /** Powtórzone nazwy dostają przyrostek -2, -3 (przed rozszerzeniem). */
+export function createUniqueNamer(): (name: string) => string {
+  const used = new Set<string>();
+  return (name) => {
+    const dot = name.lastIndexOf(".");
+    const base = dot < 0 ? name : name.slice(0, dot);
+    const extension = dot < 0 ? "" : name.slice(dot);
+    let unique = name;
+    for (let number = 2; used.has(unique); number++) {
+      unique = `${base}-${number}${extension}`;
+    }
+    used.add(unique);
+    return unique;
+  };
+}
+
 export function ensureUniqueFilenames<T extends { filename: string }>(
   files: readonly T[],
 ): T[] {
-  const used = new Set<string>();
-  return files.map((file) => {
-    const dot = file.filename.lastIndexOf(".");
-    const base = dot < 0 ? file.filename : file.filename.slice(0, dot);
-    const extension = dot < 0 ? "" : file.filename.slice(dot);
-    let filename = file.filename;
-    for (let number = 2; used.has(filename); number++) {
-      filename = `${base}-${number}${extension}`;
-    }
-    used.add(filename);
-    return { ...file, filename };
-  });
+  const unique = createUniqueNamer();
+  return files.map((file) => ({ ...file, filename: unique(file.filename) }));
 }
 
 /** `<slug>_<data>[_brakujace][_cz2].zip`. */

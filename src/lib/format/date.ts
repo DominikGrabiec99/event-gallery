@@ -27,6 +27,20 @@ export function formatDuration(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+const dateTimeFormatter = new Intl.DateTimeFormat("pl-PL", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Warsaw",
+});
+
+/** „17 czerwca 2028 21:14” (czas polski; zapis zależy od wersji ICU). */
+export function formatDateTime(timestampMs: number): string {
+  return dateTimeFormatter.format(new Date(timestampMs));
+}
+
 // „sv-SE” daje zapis „2028-06-17 21:14:05”.
 const fileTimestampFormatter = new Intl.DateTimeFormat("sv-SE", {
   year: "numeric",

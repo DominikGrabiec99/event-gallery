@@ -4,6 +4,13 @@ export function toHex(bytes: ArrayBuffer | Uint8Array): string {
     .join("");
 }
 
+/** Skrót SHA-256 tekstu (UTF-8) w zapisie szesnastkowym. */
+export async function sha256Hex(text: string): Promise<string> {
+  return toHex(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+  );
+}
+
 /** null, gdy napis nie jest poprawnym zapisem szesnastkowym. */
 export function fromHex(hex: string): Uint8Array<ArrayBuffer> | null {
   if (!/^(?:[0-9a-f]{2})+$/.test(hex)) return null;

@@ -1,22 +1,19 @@
-import { triggerDownload } from "@/lib/browser/trigger-download";
+import { saveBlob } from "@/lib/browser/trigger-download";
 import type { DownloadFile } from "@/lib/validation/download";
-
-/** Po tym czasie zwalniamy pamięć pobranego Bloba (przeglądarka zdążyła go zapisać). */
-const REVOKE_DELAY_MS = 60_000;
 
 /**
  * Strumień ZIP (bez kompresji). Plik, którego `open` nie otworzy (null), jest
  * pomijany; gdy nie uda się żaden, strumień kończy się błędem zamiast pustą paczką.
  */
 export async function createZipStream(
-  files: readonly DownloadFile[],
+  files: Iterable<DownloadFile> | AsyncIterable<DownloadFile>,
   open: (file: DownloadFile) => Promise<Response | null>,
 ): Promise<ReadableStream<Uint8Array>> {
   // Import dopiero przy pobieraniu: biblioteka nie trafia do paczki galerii ani do SSR.
   const { makeZip } = await import("client-zip");
   async function* entries() {
     let added = 0;
-    for (const file of files) {
+    for await (const file of files) {
       const response = await open(file);
       if (!response?.body) continue;
       added++;
@@ -55,7 +52,7 @@ export async function pickSaveTarget(
   }
 }
 
-export async function saveZip(
+async function saveZip(
   stream: ReadableStream<Uint8Array>,
   filename: string,
   target: FileSystemFileHandle | null,
@@ -69,7 +66,41 @@ export async function saveZip(
     headers: { "content-type": "application/zip" },
   }).blob();
   signal.throwIfAborted();
-  const url = URL.createObjectURL(blob);
-  triggerDownload(url, filename);
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
+  saveBlob(blob, filename);
+}
+
+/**
+ * Pakuje i zapisuje archiwum; zwraca id dodanych plików. Błąd otwarcia pliku
+ * trafia do `onFailed` (chyba że to anulowanie), a `null` z `open` go pomija.
+ */
+export async function writeZip({
+  files,
+  name,
+  target,
+  signal,
+  open,
+  onFailed,
+}: {
+  files: Iterable<DownloadFile> | AsyncIterable<DownloadFile>;
+  name: string;
+  target: FileSystemFileHandle | null;
+  signal: AbortSignal;
+  open: (file: DownloadFile) => Promise<Response | null>;
+  /** Może rzucić, żeby przerwać całą paczkę. */
+  onFailed: (id: string, error: unknown) => void;
+}): Promise<string[]> {
+  const added: string[] = [];
+  const stream = await createZipStream(files, async (file) => {
+    try {
+      const response = await open(file);
+      if (response) added.push(file.id);
+      return response;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      onFailed(file.id, error);
+      return null;
+    }
+  });
+  await saveZip(stream, name, target, signal);
+  return added;
 }

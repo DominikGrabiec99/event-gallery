@@ -73,6 +73,7 @@ src/
       events/[id]/share/page.tsx     # link, QR, druk
       events/[id]/print/page.tsx     # karteczki na stoły (@page A6)
       events/[id]/settings/page.tsx
+      events/[id]/export/page.tsx    # pobranie całego wydarzenia
     api/
       e/[token]/...          # API gościa
       admin/...              # API admina
@@ -80,6 +81,7 @@ src/
     upload/                  # kolejka, kompresja, miniatury, retry
     gallery/                 # siatka, polling, zaznaczanie, viewer
     download/                # Web Share API, ZIP (client-zip)
+    export/                  # eksport całego wydarzenia dla admina (paczki ZIP w przeglądarce, wpisy.txt)
     wishes/                  # księga gości: formularz, lista, edycja 15 min
     events/                  # tworzenie wydarzeń, tokeny, QR
     admin/                   # moderacja, statystyki, koszt; Server Actions panelu (components/: widoki)
@@ -121,6 +123,7 @@ tests/
 - Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent`, nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
 - Limity dodawania i pobierania (domyślne, zakresy) mają jedno źródło: `src/lib/validation/limits.ts`; wartości wydarzenia czytaj z `event.limits`, nie wpisuj ich na sztywno.
 - Nie wołaj `router.refresh()` w tle, gdy gość może mieć niewysłane pliki: na zerwanym łączu przeładowuje stronę i kasuje kolejkę. Dane pobieraj przez `apiFetch`.
+- Eksport to jedyna kopia pamiątek: panel nie może pokazać kompletu, gdy cokolwiek z zakresu nie trafiło do archiwum. Trasy `/api/admin/*` zaczynają się od `requireAdmin()`.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

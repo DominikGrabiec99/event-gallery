@@ -10,7 +10,7 @@ import type { DownloadLimits } from "@/lib/validation/limits";
 import { downloadSequentially } from "./anchor";
 import { requestDownloadFiles } from "./api-client";
 import type { DownloadMode } from "./capabilities";
-import { fetchFile } from "./fetch-file";
+import { fetchFile, readWholeFile } from "./fetch-file";
 import { zipArchiveName } from "./filename";
 import {
   downloadJobReducer,
@@ -21,7 +21,7 @@ import {
 } from "./job";
 import { packLimits } from "./packs";
 import { createSharer } from "./share";
-import { createZipStream, pickSaveTarget, saveZip } from "./zip";
+import { pickSaveTarget, writeZip } from "./zip";
 
 const SHARE_CONCURRENCY = 3;
 /** Co ile pobranych bajtów odświeżamy pasek postępu ZIP. */
@@ -156,7 +156,7 @@ export function useDownloadJob({
       try {
         const blob = await fetchFile(file.url, {
           signal: abort,
-          read: (response) => response.blob(),
+          read: (response) => readWholeFile(response, file.sizeBytes),
         });
         prepared.current.set(
           file.id,
@@ -248,7 +248,6 @@ export function useDownloadJob({
     if (!files) return;
     if (!files.length) return dispatch({ type: "pause" });
 
-    const added: string[] = [];
     let unreported = 0;
     const onBytes = (bytes: number) => {
       unreported += bytes;
@@ -257,22 +256,20 @@ export function useDownloadJob({
       unreported = 0;
     };
     try {
-      const stream = await createZipStream(files, async (file) => {
-        try {
-          const response = await fetchFile(file.url, {
+      const added = await writeZip({
+        files,
+        name,
+        target,
+        signal: abort,
+        open: (file) =>
+          fetchFile(file.url, {
             signal: abort,
             onBytes,
             read: async (opened) => opened,
-          });
-          added.push(file.id);
-          return response;
-        } catch (error) {
-          if (abort.aborted) throw error;
-          dispatch({ type: "mark", ids: [file.id], state: "failed" });
-          return null;
-        }
+          }),
+        onFailed: (id) =>
+          dispatch({ type: "mark", ids: [id], state: "failed" }),
       });
-      await saveZip(stream, name, target, abort);
       dispatch({ type: "mark", ids: added, state: "saved" });
       dispatch({ type: "advance" });
     } catch {

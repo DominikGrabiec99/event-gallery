@@ -24,3 +24,16 @@ export async function parseJsonBody<T extends z.ZodType>(
   }
   return parsed.data;
 }
+
+/** Waliduje parametry adresu; przy błędzie zwraca gotową odpowiedź 400. */
+export function parseSearchParams<T extends z.ZodType>(
+  request: Request,
+  schema: T,
+): z.infer<T> | Response {
+  const parsed = schema.safeParse(
+    Object.fromEntries(new URL(request.url).searchParams),
+  );
+  return parsed.success
+    ? parsed.data
+    : apiError(400, "VALIDATION_ERROR", "Nieprawidłowe parametry.");
+}
