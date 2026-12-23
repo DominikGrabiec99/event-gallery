@@ -106,6 +106,7 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | max_video_seconds | integer      | domyślnie 60                                         |
 | password_hash     | text null    | opcjonalne hasło galerii                             |
 | created_at        | integer      | unix ms                                              |
+| content_revision  | integer      | rośnie, gdy z list gości coś znika lub się zmienia   |
 
 ### `media`
 
@@ -278,12 +279,21 @@ Uwaga: `allow_download = 0` wyłącza tylko ułatwione pobieranie (UI ukryte, en
 
 ### Faza 5 — Panel wydarzenia
 
-- [ ] Statystyki: zdjęcia, filmy, liczba gości, zajęte GB, szacowany koszt
-- [ ] Moderacja: ukryj / pokaż / usuń (R2 + D1)
-- [ ] Ustawienia: upload on/off, pobieranie, akceptacja, autor, hasło, limit filmu, `upload_closes_at`
-- [ ] Kolejka akceptacji gdy `require_approval`
-- [ ] Księga gości: moderacja wpisów (ukryj / pokaż / usuń z załącznikiem), włącznik księgi, akceptacja wpisów
-      **Gotowe gdy:** ukryty plik znika u gości przy następnym pollingu.
+- [x] Statystyki: zdjęcia, filmy, liczba gości, zajęte GB, szacowany koszt
+- [x] Moderacja: ukryj / pokaż / usuń (R2 + D1), także zbiorczo
+- [x] Ustawienia: status, pobieranie, akceptacja, podpisy autorów, księga gości, limit filmu, `upload_closes_at` (hasło: Faza 5b)
+- [x] Kolejka akceptacji gdy `require_approval`
+- [x] Księga gości: moderacja wpisów (ukryj / pokaż / usuń z załącznikiem), włącznik księgi, akceptacja wpisów
+- [x] `events.content_revision`: goście przeładowują listy po ukryciu, usunięciu i edycji
+
+**Gotowe gdy:** ukryty plik znika u gości przy następnym pollingu. ✅ Testy e2e (`tests/e2e/event-panel.spec.ts`).
+
+### Faza 5b — Hasło wydarzenia
+
+- [ ] Ustawienie i usunięcie hasła w ustawieniach (`events.password_hash`)
+- [ ] Ekran hasła dla gościa i sprawdzanie dostępu w stronach oraz API
+- [ ] Limit prób wpisania hasła
+      **Gotowe gdy:** bez hasła nie da się zobaczyć ani dodać plików, także przez API.
 
 ### Faza 6 — Eksport całego wydarzenia
 
@@ -303,7 +313,7 @@ Uwaga: `allow_download = 0` wyłącza tylko ułatwione pobieranie (UI ukryte, en
 
 ### Faza 8 — Podpięcie Cloudflare i deploy
 
-- [ ] Przed pierwszym deployem: weryfikacja podpisu JWT Cloudflare Access w `requireAdmin()` (sama obecność nagłówka na `workers.dev` da się podrobić)
+- [ ] **Blokuje deploy:** weryfikacja podpisu JWT Cloudflare Access w `requireAdmin()` (sama obecność nagłówka na `workers.dev` da się podrobić, a panel usuwa pliki i wpisy)
 - [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`, zmienna `APP_URL` z docelową domeną
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
 - [ ] Odświeżanie linków do plików w galerii po wygaśnięciu presigned URL (1 h) — np. ponowne pobranie strony przy błędzie ładowania obrazka

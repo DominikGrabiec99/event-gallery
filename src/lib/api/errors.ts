@@ -15,6 +15,11 @@ export function apiError(
   return Response.json(body, { status });
 }
 
+/** Wspólna odpowiedź, gdy nie udało się usunąć plików (rekordy zostają). */
+export function deleteFailed(message: string): Response {
+  return apiError(500, "DELETE_FAILED", message);
+}
+
 /** Wspólna odpowiedź, gdy plik nie istnieje albo nie należy do gościa. */
 export function mediaNotFound(): Response {
   return apiError(404, "MEDIA_NOT_FOUND", "Nie znaleziono pliku.");

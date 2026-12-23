@@ -39,15 +39,21 @@ export function feedOrder(columns: FeedColumns) {
 /** Pobierz FEED_PAGE_SIZE + 1 rekordów; ten nadmiarowy mówi, czy jest następna strona. */
 export const FEED_FETCH_LIMIT = FEED_PAGE_SIZE + 1;
 
+/**
+ * `revision` to `events.content_revision` odczytane przed listą: zmiana w trakcie
+ * odczytu da klientowi starszy numer, więc przeładuje listę jeszcze raz.
+ */
 export async function toFeedPage<R, T extends FeedItemBase>(
   records: R[],
   toItem: (record: R) => Promise<T> | T,
+  revision: number,
+  pageSize = FEED_PAGE_SIZE,
 ): Promise<FeedPage<T>> {
-  const items = await Promise.all(records.slice(0, FEED_PAGE_SIZE).map(toItem));
+  const items = await Promise.all(records.slice(0, pageSize).map(toItem));
   const last = items.at(-1);
   return {
     items,
-    nextCursor:
-      records.length > FEED_PAGE_SIZE && last ? encodeCursor(last) : null,
+    nextCursor: records.length > pageSize && last ? encodeCursor(last) : null,
+    revision,
   };
 }

@@ -27,7 +27,9 @@ export type GalleryItem = {
   sizeBytes: number;
   /** null, gdy organizator wyłączył pokazywanie autorów albo gość nie podał imienia. */
   authorName: string | null;
-  /** Kiedy plik trafił do galerii (sortowanie i odświeżanie). */
+  /** Kiedy plik dodano (wyświetlana godzina). */
+  addedAt: number;
+  /** Kiedy plik trafił do galerii (tylko sortowanie i kursor). */
   publishedAt: number;
   /** Plik dodany przez bieżącego gościa (może go usunąć). */
   mine: boolean;

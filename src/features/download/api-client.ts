@@ -1,10 +1,8 @@
+import { ID_LIST_MAX } from "@/lib/validation/common";
 import { chunk } from "@/lib/async/collections";
 import { apiPostJson } from "@/lib/api/client";
 import { GUEST_ID_HEADER } from "@/lib/guest/identity";
-import {
-  DOWNLOAD_MAX_IDS,
-  type DownloadResponse,
-} from "@/lib/validation/download";
+import { type DownloadResponse } from "@/lib/validation/download";
 import { ensureUniqueFilenames } from "./filename";
 
 /** Linki do pobrania dla dowolnej liczby plików (w żądaniach po 100). */
@@ -14,7 +12,7 @@ export async function requestDownloadFiles(
   guestId: string,
 ): Promise<DownloadResponse> {
   const result: DownloadResponse = { files: [], missingIds: [] };
-  for (const ids of chunk(mediaIds, DOWNLOAD_MAX_IDS)) {
+  for (const ids of chunk(mediaIds, ID_LIST_MAX)) {
     const page = await apiPostJson<DownloadResponse>(
       `/api/e/${token}/downloads`,
       { mediaIds: ids },

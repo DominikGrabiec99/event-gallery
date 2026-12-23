@@ -1,6 +1,6 @@
 import { apiFetch, apiPostJson } from "@/lib/api/client";
 import { GUEST_ID_HEADER } from "@/lib/guest/identity";
-import type { WishesPage } from "@/lib/validation/wishes";
+import type { WishesPage, WishItem } from "@/lib/validation/wishes";
 
 const base = (token: string) => `/api/e/${token}/wishes`;
 
@@ -37,7 +37,7 @@ export function updateWish(
   guestId: string,
   body: string,
 ) {
-  return apiPostJson<void>(
+  return apiPostJson<{ status: WishItem["status"] }>(
     `${base(token)}/${wishId}`,
     { guestId, body },
     {

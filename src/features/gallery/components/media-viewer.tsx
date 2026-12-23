@@ -9,20 +9,10 @@ import {
   X,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/field-error";
-import { errorMessage } from "@/lib/api/client";
+import { StatusNotice } from "@/components/ui/status-notice";
 import { formatTime } from "@/lib/format/date";
 import type { GalleryItem } from "@/lib/validation/gallery";
 
@@ -37,8 +27,10 @@ type MediaViewerProps = {
   onClose(): void;
   /** Brak = bez przycisku „Usuń” (np. załącznik wpisu usuwa się razem z wpisem). */
   onDelete?(mediaId: string): Promise<void>;
-  /** Przycisk pobierania (tylko galeria z włączonym pobieraniem). */
-  renderDownload?(item: GalleryItem): React.ReactNode;
+  /** Przyciski pod plikiem: pobieranie u gościa, moderacja w panelu. */
+  renderActions?(item: GalleryItem): React.ReactNode;
+  /** Np. „Ten plik nie jest już dostępny” po przejściu do sąsiada. */
+  notice?: string | null;
 };
 
 const navButton =
@@ -52,15 +44,11 @@ export function MediaViewer({
   onNavigate,
   onClose,
   onDelete,
-  renderDownload,
+  renderActions,
+  notice,
 }: MediaViewerProps) {
   const item = items[index];
   const swipeStart = useRef<number | null>(null);
-  const [deleteError, setDeleteError] = useState<{
-    id: string;
-    message: string;
-  } | null>(null);
-  const [deleting, setDeleting] = useState(false);
   /** Plik, o którego usunięcie zapytano — nie zmienia się, nawet gdy podgląd pójdzie dalej. */
   const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
   if (!item) return null;
@@ -71,23 +59,6 @@ export function MediaViewer({
     const target = index + step;
     if (target >= 0 && target < items.length) onNavigate(target);
   };
-
-  async function confirmDelete() {
-    if (!confirmTarget || !onDelete) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await onDelete(confirmTarget);
-    } catch (error) {
-      setDeleteError({
-        id: confirmTarget,
-        message: errorMessage(error, "Nie udało się usunąć pliku."),
-      });
-    } finally {
-      setConfirmTarget(null);
-      setDeleting(false);
-    }
-  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -161,7 +132,8 @@ export function MediaViewer({
         </div>
 
         <div className="flex shrink-0 flex-col gap-3 px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          <div className="flex items-end justify-between gap-3">
+          <StatusNotice>{notice}</StatusNotice>
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-col gap-1">
               {item.authorName && (
                 <p className="text-[15px] font-semibold">
@@ -169,52 +141,33 @@ export function MediaViewer({
                 </p>
               )}
               <p className="text-sm text-white/70">
-                {formatTime(item.publishedAt)}
+                {formatTime(item.addedAt)}
                 {item.status === "pending" &&
                   " · czeka na akceptację organizatora"}
+                {item.status === "hidden" && " · ukryty"}
               </p>
             </div>
-            <div className="flex gap-2">
-              {renderDownload?.(item)}
+            <div className="flex flex-wrap gap-2">
+              {renderActions?.(item)}
               {item.mine && onDelete && (
-                <AlertDialog
-                  open={confirmTarget !== null}
-                  onOpenChange={(open) =>
-                    setConfirmTarget(open ? item.id : null)
-                  }
-                >
-                  <AlertDialogTrigger asChild>
+                <ConfirmDialog
+                  trigger={
                     <Button variant="inverse">
                       <Trash2 aria-hidden />
                       Usuń
                     </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Usunąć ten plik?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        Zniknie z galerii dla wszystkich gości. Tego nie da się
-                        cofnąć.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Anuluj</AlertDialogCancel>
-                      <Button
-                        variant="destructive"
-                        disabled={deleting}
-                        onClick={confirmDelete}
-                      >
-                        {deleting ? "Usuwanie…" : "Usuń plik"}
-                      </Button>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                  }
+                  title="Usunąć ten plik?"
+                  description="Zniknie z galerii dla wszystkich gości. Tego nie da się cofnąć."
+                  confirmLabel="Usuń plik"
+                  onOpenChange={(open) =>
+                    setConfirmTarget(open ? item.id : null)
+                  }
+                  onConfirm={() => onDelete(confirmTarget ?? item.id)}
+                />
               )}
             </div>
           </div>
-          <FormError>
-            {deleteError?.id === item.id && deleteError.message}
-          </FormError>
         </div>
       </DialogContent>
     </Dialog>

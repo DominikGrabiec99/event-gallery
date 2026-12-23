@@ -22,6 +22,27 @@ export default async function GuestStartPage({
   // Nieaktualny link obsługuje layout; tu tylko zawężamy typ.
   if (!event) notFound();
   const uploadOpen = isUploadOpen(event);
+  const galleryLink = (
+    <Button asChild variant="outline" size="lg">
+      <Link href={`/e/${eventRef}/gallery`}>
+        <LayoutGrid aria-hidden />
+        {uploadOpen ? "Galeria" : "Zobacz galerię"}
+      </Link>
+    </Button>
+  );
+  const links = (
+    <div className={event.guestbookEnabled ? "grid grid-cols-2 gap-3" : "grid"}>
+      {galleryLink}
+      {event.guestbookEnabled && (
+        <Button asChild variant="outline" size="lg">
+          <Link href={`/e/${eventRef}/wishes`}>
+            <BookHeart aria-hidden />
+            Księga gości
+          </Link>
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <GuestPage>
@@ -52,30 +73,14 @@ export default async function GuestStartPage({
         <>
           <p className="leading-relaxed text-foreground/85">
             Dodaj zdjęcia i filmy z tego dnia albo zostaw życzenia w księdze
-            gości. Wszyscy zobaczą je od razu.
+            gości.{" "}
+            {event.requireApproval
+              ? "Inni zobaczą je po akceptacji organizatora."
+              : "Wszyscy zobaczą je od razu."}
           </p>
           <GuestNameField />
           <UploadEntry uploadPath={`/e/${eventRef}/upload`} className="mt-auto">
-            <div
-              className={
-                event.guestbookEnabled ? "grid grid-cols-2 gap-3" : "grid"
-              }
-            >
-              <Button asChild variant="outline" size="lg">
-                <Link href={`/e/${eventRef}/gallery`}>
-                  <LayoutGrid aria-hidden />
-                  Galeria
-                </Link>
-              </Button>
-              {event.guestbookEnabled && (
-                <Button asChild variant="outline" size="lg">
-                  <Link href={`/e/${eventRef}/wishes`}>
-                    <BookHeart aria-hidden />
-                    Księga gości
-                  </Link>
-                </Button>
-              )}
-            </div>
+            {links}
           </UploadEntry>
           <p className="text-center text-xs text-muted-foreground">
             Bez logowania · filmy do {event.maxVideoSeconds} s
@@ -86,14 +91,7 @@ export default async function GuestStartPage({
           <p className="leading-relaxed">
             {event.status === "draft" ? DRAFT_MESSAGE : CLOSED_MESSAGE}
           </p>
-          {event.status !== "draft" && (
-            <Button asChild variant="outline" size="lg" className="mt-auto">
-              <Link href={`/e/${eventRef}/gallery`}>
-                <LayoutGrid aria-hidden />
-                Zobacz galerię
-              </Link>
-            </Button>
-          )}
+          {event.status !== "draft" && <div className="mt-auto">{links}</div>}
         </>
       )}
     </GuestPage>

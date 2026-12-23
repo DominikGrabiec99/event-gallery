@@ -185,10 +185,16 @@ export async function completeUpload(
   const thumb = thumbKey(event.id, mediaId);
   const hasThumb = (await storage.head(thumb)) !== null;
   const status = event.requireApproval ? "pending" : "visible";
-  await db
+  const updated = await db
     .update(media)
     .set({ status, thumbKey: hasThumb ? thumb : null, publishedAt: Date.now() })
-    .where(eq(media.id, mediaId));
+    .where(and(eq(media.id, mediaId), eq(media.status, "uploading")))
+    .returning({ id: media.id });
+  // Równoległe potwierdzenie było pierwsze (a plik mógł już zostać ukryty):
+  // nie nadpisujemy, tylko odpowiadamy stanem z bazy.
+  if (updated.length === 0) {
+    return completeUpload(db, storage, event, mediaId, guestId);
+  }
   // Załącznik wpisu dotarł — publikujemy wpis z księgi gości.
   if (record.wishId) await publishDraftWish(db, event, record.wishId);
   return { status };

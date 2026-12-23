@@ -154,7 +154,7 @@ export function useDownloadJob({
           file.id,
           new File([blob], file.filename, {
             type: file.mime,
-            lastModified: file.publishedAt,
+            lastModified: file.addedAt,
           }),
         );
         dispatch({ type: "mark", ids: [file.id], state: "ready" });

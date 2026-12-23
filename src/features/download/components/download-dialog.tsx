@@ -13,13 +13,12 @@ import {
 import { FormError } from "@/components/ui/field-error";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/format/bytes";
-import { pluralPl } from "@/lib/format/plural";
+import { formatFileCount, pluralPl } from "@/lib/format/plural";
 import type { DownloadMode } from "../capabilities";
 import { summarizeJob } from "../job";
 import { useDownloadJob } from "../use-download-job";
 
-const files = (count: number) =>
-  `${count} ${pluralPl(count, ["plik", "pliki", "plików"])}`;
+const files = formatFileCount;
 const filesGenitive = (count: number) =>
   `${count} ${pluralPl(count, ["pliku", "plików", "plików"])}`;
 

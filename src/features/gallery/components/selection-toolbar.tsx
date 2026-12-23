@@ -14,6 +14,7 @@ export function SelectionToolbar({
   onExit,
   onSelectAll,
   onClear,
+  moreHint = "Przewiń niżej, żeby wczytać więcej.",
 }: {
   active: boolean;
   allSelected: boolean;
@@ -23,6 +24,8 @@ export function SelectionToolbar({
   onExit(): void;
   onSelectAll(): void;
   onClear(): void;
+  /** Jak wczytać resztę, gdy `hasMore`. */
+  moreHint?: string;
 }) {
   useEffect(() => {
     if (!active) return;
@@ -57,7 +60,7 @@ export function SelectionToolbar({
       </div>
       {hasMore && (
         <p className="text-sm text-muted-foreground">
-          Zaznaczysz tylko wczytane pliki. Przewiń niżej, żeby wczytać więcej.
+          Zaznaczysz tylko wczytane pliki. {moreHint}
         </p>
       )}
     </div>

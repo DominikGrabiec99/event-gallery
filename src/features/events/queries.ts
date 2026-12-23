@@ -1,7 +1,7 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { events, type EventRecord } from "@/lib/db/schema";
-import type { CreateEventInput } from "@/lib/validation/events";
+import type { CreateEventInput, EventSettings } from "@/lib/validation/events";
 import { generateToken, slugify } from "./ref";
 
 export function listEvents(db: Db): Promise<EventRecord[]> {
@@ -54,4 +54,20 @@ export async function rotateEventToken(db: Db, id: string): Promise<void> {
 
 export async function activateEvent(db: Db, id: string): Promise<void> {
   await db.update(events).set({ status: "active" }).where(eq(events.id, id));
+}
+
+/** Zapisuje ustawienia; slug i token (link gościa) zostają bez zmian. */
+export async function updateEventSettings(
+  db: Db,
+  { id, eventDate, ...settings }: EventSettings,
+): Promise<void> {
+  await db
+    .update(events)
+    .set({
+      ...settings,
+      eventDate: eventDate ?? null,
+      // Zmiana podpisów autorów dotyczy już wczytanych list gości.
+      contentRevision: sql`${events.contentRevision} + (${events.showAuthor} <> ${settings.showAuthor ? 1 : 0})`,
+    })
+    .where(eq(events.id, id));
 }

@@ -9,3 +9,8 @@ export function pluralPl(
   if (rule === "one") return one;
   return rule === "few" ? few : many;
 }
+
+/** „1 plik”, „3 pliki”, „5 plików”. */
+export function formatFileCount(count: number): string {
+  return `${count} ${pluralPl(count, ["plik", "pliki", "plików"])}`;
+}

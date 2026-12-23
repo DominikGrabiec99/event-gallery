@@ -5,9 +5,17 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
 import { getDb } from "@/lib/db/client";
 import { idSchema } from "@/lib/validation/common";
-import { createEventSchema } from "@/lib/validation/events";
+import {
+  createEventSchema,
+  eventSettingsSchema,
+} from "@/lib/validation/events";
 import { z } from "zod";
-import { activateEvent, createEvent, rotateEventToken } from "./queries";
+import {
+  activateEvent,
+  createEvent,
+  rotateEventToken,
+  updateEventSettings,
+} from "./queries";
 
 export type CreateEventState = {
   fieldErrors?: Partial<Record<"name" | "type" | "eventDate", string[]>>;
@@ -43,8 +51,7 @@ async function updateEvent(
   await requireAdmin();
   const id = idSchema.parse(formData.get("id"));
   await update(id);
-  revalidatePath("/admin");
-  revalidatePath(`/admin/events/${id}/share`);
+  revalidatePath("/admin", "layout");
 }
 
 export async function rotateTokenAction(formData: FormData): Promise<void> {
@@ -53,4 +60,33 @@ export async function rotateTokenAction(formData: FormData): Promise<void> {
 
 export async function activateEventAction(formData: FormData): Promise<void> {
   await updateEvent(formData, (id) => activateEvent(getDb(), id));
+}
+
+export type SettingsState = {
+  fieldErrors?: Partial<
+    Record<
+      "name" | "type" | "eventDate" | "uploadClosesAt" | "maxVideoSeconds",
+      string[]
+    >
+  >;
+  formError?: string;
+  saved?: boolean;
+};
+
+export async function updateSettingsAction(
+  formData: FormData,
+): Promise<SettingsState> {
+  await requireAdmin();
+  const parsed = eventSettingsSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  }
+  try {
+    await updateEventSettings(getDb(), parsed.data);
+  } catch (error) {
+    console.error("updateEventSettings failed", error);
+    return { formError: "Nie udało się zapisać ustawień. Spróbuj ponownie." };
+  }
+  revalidatePath("/admin", "layout");
+  return { saved: true };
 }

@@ -1,16 +1,14 @@
 import { ExternalLink, Printer } from "lucide-react";
 import Link from "next/link";
-import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { EventHeader } from "@/features/admin/components/event-header";
 import { activateEventAction } from "@/features/events/actions";
 import { CopyLinkButton } from "@/features/events/components/copy-link-button";
 import { DownloadQrButton } from "@/features/events/components/download-qr-button";
-import { EventStatusBadge } from "@/features/events/components/event-status-badge";
 import { QrCode } from "@/features/events/components/qr-code";
 import { RotateTokenDialog } from "@/features/events/components/rotate-token-dialog";
-import { formatEventMeta } from "@/features/events/labels";
 import { loadAdminEvent } from "@/features/events/load";
 
 export default async function EventSharePage({
@@ -21,15 +19,7 @@ export default async function EventSharePage({
 
   return (
     <div className="flex flex-col gap-6">
-      <BackLink href="/admin">Wszystkie wydarzenia</BackLink>
-
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-4xl leading-tight">{event.name}</h1>
-          <EventStatusBadge status={event.status} />
-        </div>
-        <p className="text-muted-foreground">{formatEventMeta(event)}</p>
-      </div>
+      <EventHeader event={event} current="share" />
 
       {event.status === "draft" && (
         <Card className="border-primary/30 py-5">

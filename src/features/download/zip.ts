@@ -22,7 +22,7 @@ export async function createZipStream(
       added++;
       yield {
         name: file.filename,
-        lastModified: new Date(file.publishedAt),
+        lastModified: new Date(file.addedAt),
         size: file.sizeBytes,
         input: response.body,
       };

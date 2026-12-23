@@ -28,12 +28,14 @@ export function VirtualGrid({
   selectedIds,
   onActivate,
   onNearEnd,
+  showStatus,
 }: {
   items: GalleryItem[];
   /** undefined = poza trybem zaznaczania. */
   selectedIds?: ReadonlySet<string>;
   onActivate(mediaId: string): void;
   onNearEnd(): void;
+  showStatus?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -106,6 +108,7 @@ export function VirtualGrid({
                   item={item}
                   selected={selectedIds?.has(item.id)}
                   onActivate={onActivate}
+                  showStatus={showStatus}
                 />
               </div>
             ))}

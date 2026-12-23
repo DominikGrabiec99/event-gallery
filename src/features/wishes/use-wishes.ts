@@ -5,6 +5,7 @@ import { getGuestId } from "@/lib/guest/identity";
 import { usePolledFeed } from "@/lib/hooks/use-polled-feed";
 import type { WishesPage } from "@/lib/validation/wishes";
 import { deleteWish, fetchWishesPage, updateWish } from "./api-client";
+import { keepWishUrls } from "./keep-urls";
 
 /** Wpisy księgi gości + edycja i usuwanie własnych. */
 export function useWishes(token: string, initialPage: WishesPage | null) {
@@ -13,15 +14,15 @@ export function useWishes(token: string, initialPage: WishesPage | null) {
       fetchWishesPage(token, { guestId: getGuestId(), ...params }),
     [token],
   );
-  const feed = usePolledFeed(fetchPage, initialPage);
+  const feed = usePolledFeed(fetchPage, initialPage, keepWishUrls);
   const { updateItems } = feed;
 
   const editWish = useCallback(
     async (wishId: string, body: string) => {
-      await updateWish(token, wishId, getGuestId(), body);
+      const { status } = await updateWish(token, wishId, getGuestId(), body);
       updateItems((items) =>
         items.map((item) =>
-          item.id === wishId ? { ...item, body, edited: true } : item,
+          item.id === wishId ? { ...item, body, status, edited: true } : item,
         ),
       );
     },

@@ -11,9 +11,14 @@ import {
 import { getApiEvent } from "@/features/events/api";
 import { isUploadOpen } from "@/features/events/guest";
 import { toGalleryItem } from "@/features/gallery/server";
-import { apiError } from "@/lib/api/errors";
+import { apiError, deleteFailed } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
-import { deleteMediaRecords } from "@/lib/db/queries/media";
+import {
+  bumpRevision,
+  chunkIds,
+  deleteContent,
+  runBatch,
+} from "@/lib/db/queries/content";
 import {
   FEED_FETCH_LIMIT,
   feedConditions,
@@ -70,20 +75,22 @@ function editableUntil(wish: WishRecord): number {
 }
 
 /** Najnowszy wysłany załącznik każdego wpisu (ponowienia mogą zostawić starsze rekordy). */
-async function attachmentsFor(
+export async function attachmentsFor(
   db: Db,
   wishIds: string[],
+  statuses: MediaRecord["status"][] = ["visible", "pending"],
 ): Promise<Map<string, MediaRecord>> {
-  if (wishIds.length === 0) return new Map();
-  const records = await db
-    .select()
-    .from(media)
-    .where(
-      and(
-        inArray(media.wishId, wishIds),
-        inArray(media.status, ["visible", "pending"]),
-      ),
+  const records: MediaRecord[] = [];
+  for (const ids of chunkIds(wishIds)) {
+    records.push(
+      ...(await db
+        .select()
+        .from(media)
+        .where(
+          and(inArray(media.wishId, ids), inArray(media.status, statuses)),
+        )),
     );
+  }
   const byWish = new Map<string, MediaRecord>();
   for (const record of records) {
     const current = byWish.get(record.wishId!);
@@ -126,23 +133,36 @@ export async function listWishes(
     db,
     records.map((record) => record.id),
   );
-  return toFeedPage(records, async (wish): Promise<WishItem> => {
-    const mine = query.guestId !== undefined && wish.guestId === query.guestId;
-    const attachment = attachments.get(wish.id);
-    return {
-      id: wish.id,
-      guestName: wish.guestName,
-      body: wish.body,
-      status: wish.status,
-      publishedAt: wish.publishedAt ?? wish.createdAt,
-      edited: wish.updatedAt !== null,
-      mine,
-      editableUntil: mine ? editableUntil(wish) : null,
-      attachment: attachment
-        ? await toGalleryItem(attachment, event, storage, query.guestId)
-        : null,
-    };
-  });
+  return toFeedPage(
+    records,
+    (wish) =>
+      toWishItem(wish, attachments.get(wish.id), event, storage, query.guestId),
+    event.contentRevision,
+  );
+}
+
+export async function toWishItem(
+  wish: WishRecord,
+  attachment: MediaRecord | undefined,
+  event: Pick<EventRecord, "showAuthor">,
+  storage: StorageAdapter,
+  guestId: string | undefined,
+): Promise<WishItem> {
+  const mine = guestId !== undefined && wish.guestId === guestId;
+  return {
+    id: wish.id,
+    guestName: wish.guestName,
+    body: wish.body,
+    status: wish.status,
+    addedAt: wish.createdAt,
+    publishedAt: wish.publishedAt ?? wish.createdAt,
+    edited: wish.updatedAt !== null,
+    mine,
+    editableUntil: mine ? editableUntil(wish) : null,
+    attachment: attachment
+      ? await toGalleryItem(attachment, event, storage, guestId)
+      : null,
+  };
 }
 
 export async function createWish(
@@ -264,13 +284,14 @@ export async function publishWithoutAttachment(
           inArray(media.status, ["uploading", "failed"]),
         ),
       );
-    const failed = await deleteMediaRecords(
-      db,
-      storage,
-      unfinished,
-      "Nie udało się opublikować wpisu. Spróbuj ponownie.",
-    );
-    if (failed) return failed;
+    const deleted = await deleteContent(db, storage, {
+      eventId: event.id,
+      media: unfinished,
+      bumpWhen: false,
+    });
+    if (!deleted) {
+      return deleteFailed("Nie udało się opublikować wpisu. Spróbuj ponownie.");
+    }
     await publishDraftWish(db, event, wishId);
   }
   return new Response(null, { status: 204 });
@@ -284,6 +305,10 @@ function editWindowClosed(): Response {
   );
 }
 
+/**
+ * Autor poprawia treść. Przy akceptacji organizatora widoczny wpis (razem
+ * z załącznikiem) wraca do oczekujących; ukryty zostaje ukryty.
+ */
 export async function updateWish(
   db: Db,
   event: EventRecord,
@@ -294,11 +319,39 @@ export async function updateWish(
   const wish = await findOwnWish(db, event, wishId, input.guestId);
   if (!wish) return wishNotFound();
   if (now > editableUntil(wish)) return editWindowClosed();
-  await db
-    .update(wishes)
-    .set({ body: input.body, updatedAt: now })
+
+  // Warunek w SQL, bo organizator mógł w międzyczasie ukryć wpis.
+  const stillVisible = sql`exists (select 1 from ${wishes} where ${wishes.id} = ${wishId} and ${wishes.status} = 'visible')`;
+  await runBatch(db, [
+    bumpRevision(db, event.id, stillVisible),
+    ...(event.requireApproval
+      ? [
+          db
+            .update(media)
+            .set({ status: "pending" })
+            .where(
+              and(
+                eq(media.wishId, wishId),
+                eq(media.status, "visible"),
+                stillVisible,
+              ),
+            ),
+          db
+            .update(wishes)
+            .set({ status: "pending" })
+            .where(and(eq(wishes.id, wishId), eq(wishes.status, "visible"))),
+        ]
+      : []),
+    db
+      .update(wishes)
+      .set({ body: input.body, updatedAt: now })
+      .where(eq(wishes.id, wishId)),
+  ]);
+  const [updated] = await db
+    .select({ status: wishes.status })
+    .from(wishes)
     .where(eq(wishes.id, wishId));
-  return new Response(null, { status: 204 });
+  return updated ? Response.json({ status: updated.status }) : wishNotFound();
 }
 
 export async function deleteWish(
@@ -315,13 +368,14 @@ export async function deleteWish(
   if (wish.status !== "draft" && now > editableUntil(wish)) {
     return editWindowClosed();
   }
-  const failed = await deleteMediaRecords(
-    db,
-    storage,
-    await db.select().from(media).where(eq(media.wishId, wishId)),
-    "Nie udało się usunąć wpisu. Spróbuj ponownie.",
-  );
-  if (failed) return failed;
-  await db.delete(wishes).where(eq(wishes.id, wishId));
-  return new Response(null, { status: 204 });
+  const deleted = await deleteContent(db, storage, {
+    eventId: event.id,
+    media: await db.select().from(media).where(eq(media.wishId, wishId)),
+    wishIds: [wishId],
+    // Szkicu nikt poza autorem nie widział.
+    bumpWhen: sql`exists (select 1 from ${wishes} where ${wishes.id} = ${wishId} and ${wishes.status} <> 'draft')`,
+  });
+  return deleted
+    ? new Response(null, { status: 204 })
+    : deleteFailed("Nie udało się usunąć wpisu. Spróbuj ponownie.");
 }

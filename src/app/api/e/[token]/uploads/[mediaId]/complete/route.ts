@@ -1,32 +1,25 @@
 import type { NextRequest } from "next/server";
-import { completeUpload, getUploadEvent } from "@/features/upload/server";
-import { mediaNotFound } from "@/lib/api/errors";
-import { parseJsonBody } from "@/lib/api/request";
-import { getDb } from "@/lib/db/client";
+import { resolveGuestMediaRequest } from "@/features/events/guest-media-request";
+import { completeUpload } from "@/features/upload/server";
 import { getStorage } from "@/lib/storage";
-import { guestActionSchema, idSchema } from "@/lib/validation/common";
 
+/**
+ * Potwierdza wysyłkę. Działa także po zamknięciu wysyłania: rekord powstaje
+ * tylko przy otwartym, więc kończymy pliki zarejestrowane wcześniej.
+ */
 export async function POST(
   request: NextRequest,
   ctx: RouteContext<"/api/e/[token]/uploads/[mediaId]/complete">,
 ) {
-  const { token, mediaId } = await ctx.params;
-  if (!idSchema.safeParse(mediaId).success) {
-    return mediaNotFound();
-  }
-  const db = getDb();
-  const event = await getUploadEvent(db, token);
-  if (event instanceof Response) return event;
-
-  const input = await parseJsonBody(request, guestActionSchema);
-  if (input instanceof Response) return input;
-
+  const route = await resolveGuestMediaRequest(request, ctx.params);
+  if (route instanceof Response) return route;
+  const { db, event, mediaId, guestId } = route;
   const result = await completeUpload(
     db,
     getStorage(),
     event,
     mediaId,
-    input.guestId,
+    guestId,
   );
   return result instanceof Response ? result : Response.json(result);
 }

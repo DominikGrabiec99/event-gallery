@@ -1,4 +1,4 @@
-import { CalendarPlus, QrCode } from "lucide-react";
+import { CalendarPlus, ChartColumn, QrCode } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,9 +73,9 @@ export default async function AdminEventsPage() {
                     variant="outline"
                     className="w-full sm:w-auto"
                   >
-                    <Link href={`/admin/events/${event.id}/share`}>
-                      <QrCode aria-hidden />
-                      Link i kod QR
+                    <Link href={`/admin/events/${event.id}`}>
+                      <ChartColumn aria-hidden />
+                      Otwórz panel
                     </Link>
                   </Button>
                 </CardContent>

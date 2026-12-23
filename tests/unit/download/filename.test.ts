@@ -6,8 +6,8 @@ import {
 } from "@/features/download/filename";
 
 // 17 czerwca 2028, 21:14:05 czasu polskiego (lato: UTC+2).
-const publishedAt = Date.UTC(2028, 5, 17, 19, 14, 5);
-const file = { id: "1a2b3c4d-0000", publishedAt, extension: "jpg" };
+const addedAt = Date.UTC(2028, 5, 17, 19, 14, 5);
+const file = { id: "1a2b3c4d-0000", addedAt, extension: "jpg" };
 
 describe("downloadFilename", () => {
   it("składa datę, autora i skrót id", () => {
@@ -48,11 +48,11 @@ describe("ensureUniqueFilenames", () => {
 
 describe("zipArchiveName", () => {
   it("dodaje datę i numer części", () => {
-    expect(zipArchiveName("wesele", publishedAt)).toBe("wesele_2028-06-17.zip");
-    expect(zipArchiveName("wesele", publishedAt, { part: 2 })).toBe(
+    expect(zipArchiveName("wesele", addedAt)).toBe("wesele_2028-06-17.zip");
+    expect(zipArchiveName("wesele", addedAt, { part: 2 })).toBe(
       "wesele_2028-06-17_cz2.zip",
     );
-    expect(zipArchiveName("wesele", publishedAt, { missing: true })).toBe(
+    expect(zipArchiveName("wesele", addedAt, { missing: true })).toBe(
       "wesele_2028-06-17_brakujace.zip",
     );
   });
