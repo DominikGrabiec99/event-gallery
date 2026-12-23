@@ -1,22 +1,14 @@
-name: CI
-
+name: Diagnoza WebKit
 on:
-  pull_request:
   push:
-    branches: [main]
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: [diag-webkit-offline]
 env:
   NEXT_TELEMETRY_DISABLED: 1
   WRANGLER_SEND_METRICS: false
-
 jobs:
-  check:
-    name: Lint, typy, testy, Knip, jscpd
+  diag:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,47 +16,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run format:check
-      - run: npm run check
-
-  e2e:
-    name: E2E (iPhone, Pixel, Desktop)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps webkit
       - run: cp .dev.vars.example .dev.vars
-      - run: npm run test:e2e
+      - run: npx playwright test durable-uploads --project=iphone -g DIAG --retries=0
         env:
           E2E_TARGET: worker
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-report
-          path: playwright-report
-          retention-days: 7
-
-  worker-build:
-    name: Build na runtime Workers
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx opennextjs-cloudflare build
-      - name: Smoke test na lokalnym runtime Workers
-        run: |
-          npx wrangler dev --port 8787 > wrangler.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/api/health && break; sleep 2; done
-          curl -sf http://localhost:8787/api/health
-          curl -sf http://localhost:8787/ | grep -q "Galeria wydarzenia"
-      - if: failure()
-        run: cat wrangler.log

@@ -192,30 +192,51 @@ test("zgubiona odpowiedź potwierdzenia: po przeładowaniu bez drugiej wysyłki"
   await expectInGallery(page, guestLink, 1);
 });
 
-test("bez sieci i po nieudanym przejściu: wysyła się z galerii", async ({
-  page,
-  context,
-}) => {
-  const { guestLink } = await openUpload(page, "Zerwane łącze");
+test("DIAG", async ({ page, context }) => {
+  const log: string[] = [];
+  const t0 = Date.now();
+  const say = (m: string) => log.push(`${Date.now() - t0} ${m}`);
+  page.on("request", (r) => { if (/api|gallery|upload/.test(r.url())) say(`> ${r.method()} ${new URL(r.url()).pathname.slice(-60)}`); });
+  page.on("requestfailed", (r) => { if (/api|gallery|upload/.test(r.url())) say(`x ${r.method()} ${new URL(r.url()).pathname.slice(-60)} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (/api/.test(r.url())) say(`< ${r.status()} ${new URL(r.url()).pathname.slice(-60)}`); });
+  page.on("console", (m) => say(`console ${m.text().slice(0, 200)}`));
+  page.on("pageerror", (e) => say(`pageerror ${e.message}`));
+  const dump = async (label: string) => {
+    const state = await page.evaluate(async () => {
+      const read = () => new Promise((resolve) => {
+        const open = indexedDB.open("event-gallery");
+        open.onerror = () => resolve("open error " + open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = [...db.objectStoreNames];
+          if (!names.length) return resolve("no stores");
+          const tx = db.transaction(names);
+          const out: Record<string, unknown> = {};
+          for (const n of names) { const q = tx.objectStore(n).getAll(); q.onsuccess = () => (out[n] = n === "files" ? q.result.length : q.result); }
+          tx.oncomplete = () => { db.close(); resolve(out); };
+          tx.onerror = () => resolve("tx error " + tx.error);
+        };
+      });
+      return JSON.stringify({ url: location.href, onLine: navigator.onLine, text: document.body.innerText.slice(0, 300), db: await Promise.race([read(), new Promise((r) => setTimeout(() => r("timeout"), 4000))]) });
+    }).catch((e) => "evaluate failed " + e.message);
+    say(`${label}: ${state}`);
+  };
+  const { guestLink } = await openUpload(page, "Diagnoza");
   await context.setOffline(true);
   await pick(page, "photo.jpg");
   await expect(row(page, "photo.jpg")).toContainText("Czeka na internet");
   await expect(page.getByText(SAVED)).toBeVisible();
-
-  await page.goto(`${guestLink}/gallery`).catch(() => {});
-  // Przed powrotem sieci: w WebKit nieudane przejście zostawia starą stronę,
-  // która inaczej wysłałaby plik, zanim nowa zdąży go wznowić.
+  await dump("zapisane");
+  await page.goto(`${guestLink}/gallery`).catch((e) => say("goto offline: " + e.message.slice(0, 150)));
+  await dump("po nieudanym przejściu");
   const files = await holdFiles(page);
   await context.setOffline(false);
-  await page.goto(`${guestLink}/gallery`);
-  await expect(notices(page)).toContainText("Wznowiono wysyłanie 1 pliku.", {
-    timeout: 15_000,
-  });
-  // Także próba starej strony, jeśli przeżyła.
-  await expect.poll(files.started).toBeGreaterThan(0);
-  await files.release();
-  await expect(notices(page)).toContainText("Wysłano 1 zaległy plik.");
-  await expectInGallery(page, guestLink, 1);
+  say("online");
+  await page.goto(`${guestLink}/gallery`).catch((e) => say("goto online: " + e.message.slice(0, 150)));
+  await dump("galeria od razu");
+  await expect.poll(files.started, { timeout: 6000 }).toBeGreaterThan(0).catch(() => say("brak PUT"));
+  await dump("galeria po chwili");
+  throw new Error("DIAGNOZA\n" + log.join("\n"));
 });
 
 test("po zamknięciu karty nowa kończy wysyłanie", async ({ page, context }) => {
