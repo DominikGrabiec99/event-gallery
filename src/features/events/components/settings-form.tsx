@@ -166,7 +166,11 @@ export function SettingsForm({
             !pending &&
             "Zapisano ustawienia."}
         </StatusNotice>
-        <SubmitButton size="lg">Zapisz ustawienia</SubmitButton>
+        {/* Własna warstwa: bez niej Chrome przy DPR 2,625 (Pixel 7) rysuje
+            kolorem przycisku cienką linię na krawędziach przyklejonego paska. */}
+        <SubmitButton size="lg" className="transform-gpu">
+          Zapisz ustawienia
+        </SubmitButton>
       </div>
     </form>
   );

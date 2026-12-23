@@ -86,12 +86,12 @@ export function usePolledFeed<T extends FeedItemBase>(
     [],
   );
 
-  /** Wyłączona księga albo stary link: serwer wyrenderuje właściwy widok. */
+  /** Wyłączona księga, stary link albo hasło: serwer wyrenderuje właściwy widok. */
   const checkGone = useCallback(
     (error: unknown) => {
       if (
         error instanceof ApiClientError &&
-        (error.status === 403 || error.status === 404)
+        [401, 403, 404].includes(error.status)
       ) {
         router.refresh();
       }

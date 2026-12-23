@@ -52,7 +52,37 @@ export const events = sqliteTable("events", {
   createdAt: integer("created_at").notNull().default(nowMs),
 });
 
-export type EventRecord = typeof events.$inferSelect;
+/**
+ * Wydarzenie widziane przez aplikację: bez hasha hasła, który czytają tylko
+ * `features/events/access.ts` i zapis hasła.
+ */
+export type EventRecord = Omit<typeof events.$inferSelect, "passwordHash"> & {
+  hasPassword: boolean;
+};
+
+/** Próby wpisania hasła wydarzenia (tylko do limitu; wpisy żyją najwyżej 1 h). */
+export const passwordAttempts = sqliteTable(
+  "password_attempts",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** SHA-256(IP + id wydarzenia) — bez przechowywania adresu IP. */
+    networkHash: text("network_hash").notNull(),
+    createdAt: integer("created_at").notNull().default(nowMs),
+  },
+  (table) => [
+    index("password_attempts_event_created_idx").on(
+      table.eventId,
+      table.createdAt,
+    ),
+    index("password_attempts_network_created_idx").on(
+      table.networkHash,
+      table.createdAt,
+    ),
+  ],
+);
 
 export const WISH_STATUSES = ["draft", "pending", "visible", "hidden"] as const;
 

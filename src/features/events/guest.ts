@@ -1,14 +1,14 @@
 import { cache } from "react";
 import { getDb } from "@/lib/db/client";
 import type { EventRecord } from "@/lib/db/schema";
-import { getEventByToken } from "./queries";
+import { resolveRequestAccess, type GuestAccess } from "./access";
 import { parseEventRef } from "./ref";
 
-/** Wydarzenie z linku gościa (`<slug>-<token>`); jedno zapytanie na żądanie (layout + strona). */
+/** Dostęp z linku gościa (`<slug>-<token>`); jedno zapytanie na żądanie (layout + strona). */
 export const loadGuestEvent = cache(
-  async (eventRef: string): Promise<EventRecord | null> => {
+  async (eventRef: string): Promise<GuestAccess> => {
     const token = parseEventRef(eventRef);
-    return token ? getEventByToken(getDb(), token) : null;
+    return token ? resolveRequestAccess(getDb(), token) : { status: "missing" };
   },
 );
 

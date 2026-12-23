@@ -21,6 +21,7 @@ const STATUS_TEXT: Partial<Record<UploadStatus, string>> = {
   preparing: "Przygotowywanie…",
   retrying: "Słaby zasięg — ponowimy za chwilę…",
   offline: "Czeka na internet…",
+  locked: "Czeka na hasło…",
 };
 
 function Thumbnail({ item }: { item: UploadItem<UploadPayload> }) {
@@ -72,15 +73,18 @@ function StatusLine({ item }: { item: UploadItem<UploadPayload> }) {
 }
 
 function Actions({ item }: { item: UploadItem<UploadPayload> }) {
-  const { retry, remove } = useUploads();
+  const { retry, remove, unlock } = useUploads();
   if (item.status === "done") {
     return (
       <Check aria-label="Wysłano" className="size-5 shrink-0 text-primary" />
     );
   }
-  if (item.status === "failed") {
+  if (item.status === "failed" || item.status === "locked") {
     return (
-      <Button variant="outline" onClick={() => retry(item.id)}>
+      <Button
+        variant="outline"
+        onClick={() => (item.status === "locked" ? unlock() : retry(item.id))}
+      >
         <RotateCw aria-hidden />
         Ponów
       </Button>

@@ -26,7 +26,7 @@ export function DraftWishCard({
   upload: UploadItem<UploadPayload>;
   onResolved: () => void;
 }) {
-  const { retry, remove } = useUploads();
+  const { retry, remove, unlock } = useUploads();
   const { busy, error, run } = useAsyncAction();
   const wishId = upload.payload.wishId!;
   const draft = getDraft(wishId);
@@ -94,10 +94,17 @@ export function DraftWishCard({
         <div className="flex flex-col gap-2">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <LoaderCircle aria-hidden className="size-4 animate-spin" />
-            {upload.status === "offline"
-              ? "Załącznik czeka na internet…"
-              : "Wysyłanie załącznika — wpis pojawi się po jego dotarciu."}
+            {(upload.status === "offline" && "Załącznik czeka na internet…") ||
+              (upload.status === "locked" && "Załącznik czeka na hasło…") ||
+              "Wysyłanie załącznika — wpis pojawi się po jego dotarciu."}
           </p>
+          {upload.status === "locked" && (
+            // Wyjście, gdy hasło podano w innej karcie.
+            <Button variant="outline" className="self-start" onClick={unlock}>
+              <RotateCw aria-hidden />
+              Ponów
+            </Button>
+          )}
           {upload.status === "uploading" && (
             <Progress
               value={Math.round(upload.progress * 100)}

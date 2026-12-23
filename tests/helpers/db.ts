@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/d1";
 import { getPlatformProxy } from "wrangler";
+import { eventColumns } from "@/features/events/queries";
 import type { Db } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { events, media, wishes } from "@/lib/db/schema";
@@ -45,7 +46,7 @@ export async function seedEvent(
       status: "active",
       ...overrides,
     })
-    .returning();
+    .returning(eventColumns);
   return event;
 }
 

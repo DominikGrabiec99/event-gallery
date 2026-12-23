@@ -1,26 +1,29 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { events, type EventRecord } from "@/lib/db/schema";
 import type { CreateEventInput, EventSettings } from "@/lib/validation/events";
 import { generateToken, slugify } from "./ref";
 
+const { passwordHash, ...publicColumns } = getTableColumns(events);
+
+/** Kolumny `EventRecord` — każdy odczyt wydarzenia bierze właśnie te. */
+export const eventColumns = {
+  ...publicColumns,
+  hasPassword: sql<boolean>`${passwordHash} is not null`.mapWith(Boolean),
+};
+
 export function listEvents(db: Db): Promise<EventRecord[]> {
-  return db.select().from(events).orderBy(desc(events.createdAt));
+  return db.select(eventColumns).from(events).orderBy(desc(events.createdAt));
 }
 
 export async function getEventById(
   db: Db,
   id: string,
 ): Promise<EventRecord | null> {
-  const [event] = await db.select().from(events).where(eq(events.id, id));
-  return event ?? null;
-}
-
-export async function getEventByToken(
-  db: Db,
-  token: string,
-): Promise<EventRecord | null> {
-  const [event] = await db.select().from(events).where(eq(events.token, token));
+  const [event] = await db
+    .select(eventColumns)
+    .from(events)
+    .where(eq(events.id, id));
   return event ?? null;
 }
 
@@ -40,7 +43,7 @@ export async function createEvent(
       status: input.intent,
       allowDownload: input.allowDownload,
     })
-    .returning();
+    .returning(eventColumns);
   return event;
 }
 
@@ -70,4 +73,18 @@ export async function updateEventSettings(
       contentRevision: sql`${events.contentRevision} + (${events.showAuthor} <> ${settings.showAuthor ? 1 : 0})`,
     })
     .where(eq(events.id, id));
+}
+
+/** Ustawia albo usuwa (null) hasło; false, gdy wydarzenia nie ma. */
+export async function setEventPassword(
+  db: Db,
+  id: string,
+  passwordHash: string | null,
+): Promise<boolean> {
+  const updated = await db
+    .update(events)
+    .set({ passwordHash })
+    .where(eq(events.id, id))
+    .returning({ id: events.id });
+  return updated.length > 0;
 }

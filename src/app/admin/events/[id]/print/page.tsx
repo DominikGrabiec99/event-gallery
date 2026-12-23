@@ -37,6 +37,11 @@ export default async function EventPrintPage({
         <p className="text-base leading-snug">
           Zeskanuj kod telefonem i dodaj swoje zdjęcia, filmy oraz życzenia.
         </p>
+        {event.hasPassword && (
+          <p className="text-sm font-medium">
+            Potrzebne będzie hasło od organizatora.
+          </p>
+        )}
         <p className="text-xs break-all text-muted-foreground">{guestUrl}</p>
       </article>
     </div>

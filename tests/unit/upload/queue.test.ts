@@ -190,4 +190,53 @@ describe("UploadQueue", () => {
     expect(listener).toHaveBeenCalled();
     expect(queue.getSnapshot()).not.toBe(before);
   });
+
+  it("po 401 czeka na hasło bez ponowień i wysyła po unlock()", async () => {
+    const { queue, calls, add, statuses, setOnline } = createHarness({
+      concurrency: 1,
+    });
+    add("a", "b");
+    calls[0].reject(new UploadError("Wymagane hasło", false, true));
+    await flush();
+    add("c");
+    setOnline(false);
+    setOnline(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(statuses()).toEqual(["locked", "locked", "locked"]);
+    expect(calls).toHaveLength(1);
+
+    queue.unlock();
+    expect(calls).toHaveLength(2);
+    expect(statuses()).toEqual(["preparing", "queued", "queued"]);
+    expect(queue.getSnapshot()[0].attempts).toBe(0);
+  });
+
+  it("401 z próby sprzed unlock() nie blokuje kolejki ponownie", async () => {
+    const { queue, calls, add, statuses } = createHarness({ concurrency: 2 });
+    add("a", "b");
+    calls[0].reject(new UploadError("Wymagane hasło", false, true));
+    await flush();
+    queue.unlock();
+    // „b” wysłane przed odblokowaniem dostaje odpowiedź dopiero teraz.
+    calls[1].reject(new UploadError("Wymagane hasło", false, true));
+    await flush();
+    expect(statuses()).toEqual(["preparing", "preparing"]);
+    expect(calls).toHaveLength(4);
+    // 401 z nowej próby znów wstrzymuje kolejkę.
+    calls[3].reject(new UploadError("Wymagane hasło", false, true));
+    await flush();
+    add("c");
+    expect(statuses()).toEqual(["preparing", "locked", "locked"]);
+  });
+
+  it("resume() bez blokady nie uznaje późniejszego 401 za spóźnione", async () => {
+    const { queue, calls, add, statuses } = createHarness();
+    add("a");
+    queue.resume();
+    calls[0].reject(new UploadError("Wymagane hasło", false, true));
+    await flush();
+    expect(statuses()).toEqual(["locked"]);
+    queue.resume();
+    expect(statuses()).toEqual(["preparing"]);
+  });
 });

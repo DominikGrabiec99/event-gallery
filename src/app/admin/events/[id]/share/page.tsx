@@ -38,6 +38,19 @@ export default async function EventSharePage({
         </Card>
       )}
 
+      {event.hasPassword && (
+        <Card className="border-primary/30 py-5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm">Wydarzenie ma hasło, przekaż je gościom.</p>
+            <Button asChild variant="outline">
+              <Link href={`/admin/events/${event.id}/settings`}>
+                Ustawienia hasła
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardContent className="flex flex-col gap-8 md:flex-row md:items-start">
           <QrCode url={guestUrl} className="mx-auto size-56 shrink-0 md:mx-0" />

@@ -61,3 +61,15 @@ export async function createEventViaForm(
   if (!guestLink) throw new Error("Brak linku gościa na stronie udostępniania");
   return guestLink.trim();
 }
+
+/** Tworzy wydarzenie i zwraca link gościa oraz adres panelu. */
+export async function createPanelEvent(
+  page: Page,
+  testInfo: TestInfo,
+  base: string,
+) {
+  const name = uniqueEventName(testInfo, base);
+  const guestLink = await createEventViaForm(page, { name });
+  const panel = new URL(page.url()).pathname.replace(/\/share$/, "");
+  return { name, guestLink, panel };
+}
