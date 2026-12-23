@@ -38,6 +38,8 @@ export const createWishSchema = z.object({
   body: bodySchema,
   /** Wpis z załącznikiem czeka (draft), aż plik dotrze. */
   withAttachment: z.boolean(),
+  /** Nadany przez przeglądarkę: ponowione wysłanie nie tworzy drugiego wpisu. */
+  wishId: idSchema.optional(),
 });
 
 export type CreateWishInput = z.infer<typeof createWishSchema>;

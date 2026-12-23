@@ -27,7 +27,7 @@ export function FilePickerButton({
 
   function pick(element: HTMLInputElement) {
     if (element.files?.length) {
-      addFiles(element.files);
+      void addFiles(element.files);
       onPicked?.();
     }
     element.value = "";

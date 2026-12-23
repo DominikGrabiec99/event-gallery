@@ -212,6 +212,10 @@ export async function createWish(
   input: CreateWishInput,
   now = Date.now(),
 ): Promise<{ wishId: string; status: WishRecord["status"] } | Response> {
+  const existing = input.wishId ? await findWish(db, input.wishId) : null;
+  // Przed limitami: ponowienie po zgubionej odpowiedzi nic nie dodaje.
+  if (existing) return resubmitWish(db, event, existing, input, now);
+
   const tooLong = wishTooLong(input.body, event.limits.wishMaxChars);
   if (tooLong) return tooLong;
 
@@ -233,18 +237,54 @@ export async function createWish(
     );
   }
 
-  const wishId = crypto.randomUUID();
+  const wishId = input.wishId ?? crypto.randomUUID();
   const status = input.withAttachment ? "draft" : publishedStatus(event);
-  await db.insert(wishes).values({
-    id: wishId,
-    eventId: event.id,
-    guestId: input.guestId,
-    guestName: input.guestName,
-    body: input.body,
-    status,
-    publishedAt: status === "draft" ? null : now,
-  });
+  const inserted = await db
+    .insert(wishes)
+    .values({
+      id: wishId,
+      eventId: event.id,
+      guestId: input.guestId,
+      guestName: input.guestName,
+      body: input.body,
+      status,
+      publishedAt: status === "draft" ? null : now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: wishes.id });
+  // Równoległe wysłanie tego samego wpisu było pierwsze.
+  if (inserted.length === 0) return createWish(db, event, input, now);
   return { wishId, status };
+}
+
+async function findWish(db: Db, wishId: string): Promise<WishRecord | null> {
+  const [wish] = await db.select().from(wishes).where(eq(wishes.id, wishId));
+  return wish ?? null;
+}
+
+/**
+ * Wpis o tym identyfikatorze już jest: własny z tą samą treścią zwracamy,
+ * z inną poprawiamy (jak edycja), cudzego nie zdradzamy.
+ */
+async function resubmitWish(
+  db: Db,
+  event: EventRecord,
+  wish: WishRecord,
+  input: CreateWishInput,
+  now: number,
+): Promise<{ wishId: string; status: WishRecord["status"] } | Response> {
+  if (wish.eventId !== event.id || wish.guestId !== input.guestId) {
+    return wishNotFound();
+  }
+  if (wish.body === input.body && wish.guestName === input.guestName) {
+    return { wishId: wish.id, status: wish.status };
+  }
+  const response = await updateWish(db, event, wish.id, input, now);
+  if (!response.ok) return response;
+  const { status } = (await response.json()) as {
+    status: WishRecord["status"];
+  };
+  return { wishId: wish.id, status };
 }
 
 async function findOwnWish(
@@ -358,7 +398,7 @@ export async function updateWish(
   db: Db,
   event: EventRecord,
   wishId: string,
-  input: { guestId: string; body: string },
+  input: { guestId: string; body: string; guestName?: string },
   now = Date.now(),
 ): Promise<Response> {
   const wish = await findOwnWish(db, event, wishId, input.guestId);
@@ -395,7 +435,8 @@ export async function updateWish(
       : []),
     db
       .update(wishes)
-      .set({ body: input.body, updatedAt: now })
+      // Podpis (`undefined` go nie rusza) zmienia tylko ponowione wysłanie.
+      .set({ body: input.body, guestName: input.guestName, updatedAt: now })
       .where(eq(wishes.id, wishId)),
   ]);
   const [updated] = await db

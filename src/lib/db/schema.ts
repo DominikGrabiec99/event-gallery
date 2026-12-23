@@ -5,6 +5,7 @@ import {
   real,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { EventLimits } from "@/lib/validation/limits";
 
@@ -164,6 +165,11 @@ export const media = sqliteTable(
      * bo długi film zarejestrowany wcześniej kończy się później niż zdjęcie.
      */
     publishedAt: integer("published_at"),
+    /**
+     * Identyfikator nadany plikowi przez przeglądarkę: ponowiona rejestracja
+     * (po przeładowaniu, z drugiej karty) trafia w ten sam rekord.
+     */
+    clientUploadId: text("client_upload_id"),
     /** Załącznik wpisu w księdze gości — taki plik nie pokazuje się w galerii. */
     wishId: text("wish_id").references(() => wishes.id, {
       onDelete: "cascade",
@@ -171,6 +177,11 @@ export const media = sqliteTable(
   },
   (table) => [
     index("media_wish_idx").on(table.wishId),
+    uniqueIndex("media_client_upload_idx").on(
+      table.eventId,
+      table.guestId,
+      table.clientUploadId,
+    ),
     index("media_event_created_idx").on(table.eventId, table.createdAt),
     index("media_event_published_idx").on(table.eventId, table.publishedAt),
     index("media_guest_created_idx").on(table.guestId, table.createdAt),

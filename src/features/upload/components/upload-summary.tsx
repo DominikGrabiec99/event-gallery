@@ -2,10 +2,11 @@
 
 import { Progress } from "@/components/ui/progress";
 import { pluralPl } from "@/lib/format/plural";
+import { durabilityMessage } from "../messages";
 import { summarizeUploads, useUploads } from "../upload-context";
 
 export function UploadSummaryCard() {
-  const { items } = useUploads();
+  const { items, saveStates } = useUploads();
   const summary = summarizeUploads(items);
   if (summary.total === 0) return null;
   const finished = summary.pending === 0;
@@ -40,7 +41,7 @@ export function UploadSummaryCard() {
         <p className="text-sm leading-relaxed text-muted-foreground">
           {allSent
             ? "Dziękujemy! Możesz dodać kolejne zdjęcia albo filmy."
-            : "Nie zamykaj tej strony, dopóki wysyłanie się nie skończy. Przy słabym zasięgu ponowimy automatycznie."}
+            : durabilityMessage(items, saveStates)}
         </p>
       )}
     </section>

@@ -80,7 +80,7 @@ src/
       e/[token]/...          # API gościa
       admin/...              # API admina
   features/
-    upload/                  # kolejka, kompresja, miniatury, retry
+    upload/                  # kolejka (queue), wysyłka (transport), zapis w telefonie (store, vault), wznawianie (restore), miniatury
     gallery/                 # siatka, polling, zaznaczanie, viewer
     download/                # Web Share API, ZIP (client-zip)
     export/                  # eksport całego wydarzenia dla admina (paczki ZIP w przeglądarce, wpisy.txt) i księga do druku
@@ -96,7 +96,7 @@ src/
     guest/                   # guestId + guestName w localStorage
     hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput)
     async/                   # retryWithBackoff, chunk, mapLimit
-    browser/                 # triggerDownload, image.ts (wczytanie i zmniejszanie obrazu)
+    browser/                 # triggerDownload, image.ts (wczytanie i zmniejszanie obrazu), idb.ts, local-store.ts
     format/                  # bajty, daty, slug, odmiana liczebników
   components/guest/          # wspólne komponenty ekranów gościa (GuestNameField)
   components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error, confirm-dialog, status-notice)
@@ -128,6 +128,7 @@ tests/
 - Pola na stronach gościa działają przed wczytaniem skryptów (słabe Wi-Fi): kontrolowane pole i wybór pliku przejmują wczesną wartość przez `useEarlyInput`, a przycisk wysłania jest nieaktywny do hydratacji.
 - Eksport to jedyna kopia pamiątek: panel nie może pokazać kompletu, gdy cokolwiek z zakresu nie trafiło do archiwum. Trasy `/api/admin/*` zaczynają się od `requireAdmin()`.
 - Kody QR z wydrukowanej księgi prowadzą na `/e/<slug>-<token>/wishes/<wishId>`: nie zmieniaj tego adresu. W `@page` podawaj wymiary w mm dla formatów innych niż A3–A5 (Chrome nie zna A6).
+- Plik gościa znika z telefonu (IndexedDB) dopiero po potwierdzonym `complete` albo decyzji gościa. Zapis w telefonie nie może opóźniać ani psuć wysyłki, a duplikaty wyklucza serwer przez `clientUploadId`.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

@@ -129,22 +129,23 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 
 ### `media`
 
-| kolumna       | typ          | uwagi                                           |
-| ------------- | ------------ | ----------------------------------------------- |
-| id            | text PK      | uuid                                            |
-| event_id      | text FK      | index                                           |
-| kind          | text         | photo / video                                   |
-| status        | text         | uploading / pending / visible / hidden / failed |
-| original_key  | text         | klucz R2                                        |
-| thumb_key     | text null    | null gdy miniatura się nie udała                |
-| mime          | text         |                                                 |
-| size_bytes    | integer      |                                                 |
-| width, height | integer null |                                                 |
-| duration_s    | real null    | filmy                                           |
-| guest_id      | text         | uuid z localStorage gościa                      |
-| guest_name    | text null    |                                                 |
-| taken_at      | integer null | z EXIF, jeśli dostępne                          |
-| created_at    | integer      | index (event_id, created_at) do paginacji       |
+| kolumna          | typ          | uwagi                                           |
+| ---------------- | ------------ | ----------------------------------------------- |
+| id               | text PK      | uuid                                            |
+| event_id         | text FK      | index                                           |
+| kind             | text         | photo / video                                   |
+| status           | text         | uploading / pending / visible / hidden / failed |
+| original_key     | text         | klucz R2                                        |
+| thumb_key        | text null    | null gdy miniatura się nie udała                |
+| mime             | text         |                                                 |
+| size_bytes       | integer      |                                                 |
+| width, height    | integer null |                                                 |
+| duration_s       | real null    | filmy                                           |
+| guest_id         | text         | uuid z localStorage gościa                      |
+| guest_name       | text null    |                                                 |
+| client_upload_id | text null    | unikalny z (event_id, guest_id), Faza 7a        |
+| taken_at         | integer null | z EXIF, jeśli dostępne                          |
+| created_at       | integer      | index (event_id, created_at) do paginacji       |
 
 ### `wishes` (księga gości)
 
@@ -182,7 +183,7 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 | -------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
 | POST           | `/access`                 | `{ password }` → 204 + ciasteczko dostępu (bez hasła w wydarzeniu: 204 bez ciasteczka)                |
 | GET            | `/`                       | dane wydarzenia do ekranu startowego (name, date, limity, uploadOpen)                                 |
-| POST           | `/uploads`                | `{ kind, mime, sizeBytes, durationS?, guestId, guestName? }` → `{ mediaId, originalUrl, thumbUrl }`   |
+| POST           | `/uploads`                | `{ mime, sizeBytes, durationS?, guestId, guestName?, clientUploadId? }`, odpowiedź w Fazie 7a         |
 | POST           | `/uploads/:id/complete`   | weryfikuje obiekt w R2 (HEAD), ustawia status                                                         |
 | GET            | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów                                                       |
 | DELETE         | `/media/:id`              | tylko gdy `guestId` się zgadza                                                                        |
@@ -385,14 +386,48 @@ Jak to działa: zdjęcia są pobierane po dwa i pomniejszane w przeglądarce do 
 
 Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukrycie lub usunięcie wpisu i wyłączenie księgi. Drukować dopiero z docelową domeną (po Fazie 8).
 
-### Faza 7 — Hardening i pilot
+### Faza 7a — Trwała kolejka wysyłania
 
-- [ ] Trwała kolejka wysyłania: pliki czekające na wysłanie (i niewysłany wpis) przetrwają przeładowanie strony, np. w IndexedDB. Dziś żyją tylko w pamięci karty, a Next przy nieudanym przejściu lub odświeżeniu na zerwanym łączu przeładowuje całą stronę
+- [x] Niewysłane pliki (IndexedDB) i niewysłany wpis (localStorage) przetrwają przeładowanie, zamknięcie i ubicie karty; po powrocie wysyłają się same, bez duplikatów
+- [x] Serwer: `media.client_upload_id` i ponawialna rejestracja; wpis z identyfikatorem od przeglądarki
+- [x] Przejęcie plików między kartami, pasek o zaległych plikach, wstrzymanie przy zamkniętym dodawaniu i zmienionym linku
+
+**`client_upload_id`.** Przeglądarka nadaje każdemu plikowi UUID (`clientUploadId`), a `media` ma unikalny indeks `(event_id, guest_id, client_upload_id)`. Ponowiona rejestracja trafia w ten sam rekord, więc duplikaty wyklucza serwer, nie przeglądarka.
+
+**Kontrakt API.**
+
+- `POST /uploads` przyjmuje opcjonalne `clientUploadId`; odpowiedź to `{ mediaId, done: false, original, thumb }` albo `{ mediaId, done: true }`.
+  - plik niedokończony: ten sam `mediaId`, nowe adresy, bez limitu godzinowego;
+  - plik przyjęty (`visible` / `pending` / `hidden`): `done: true`, nigdy nowy adres wysyłki (także po obniżeniu limitów);
+  - zastąpiony załącznik (`failed`): wraca do `uploading`, jeśli wpis go jeszcze przyjmie;
+  - inny rozmiar albo typ pod tym samym identyfikatorem: 400 `UPLOAD_MISMATCH`.
+- `POST /uploads/:id/complete` dla rekordu `failed`: 409 `UPLOAD_INCOMPLETE`.
+- `POST /wishes` przyjmuje opcjonalne `wishId`: własny wpis z tą samą treścią jest zwracany (przed limitem godzinowym), z inną poprawiany (jak edycja, więc po 15 minutach 403), cudzy to 404.
+
+**Karty.** Karta, która odpowiada przez `BroadcastChannel`, zachowuje swoje pliki. Wstrzymana (hasło, zamknięte dodawanie, stary link) ustępuje karcie, która może wysyłać. Pliki odrzucone i czekające na „Ponów” idą do karty, na którą gość patrzy. Plik odrzucony przez limit zostaje w telefonie i po podniesieniu limitu dostaje „Ponów”.
+
+**Zmiany rekordu w przeglądarce tylko wstecz zgodne** (zasada przy schemacie w `src/lib/validation/upload-record.ts`): nieczytelnych rekordów nie kasujemy przed upływem 30 dni.
+
+**Usuwanie i błędy odczytu.** Usunięty plik zostawia w IndexedDB ślad `{ id, removed, createdAt }` (30 dni); tylko on albo cudzy właściciel każe innej karcie porzucić plik, sam brak rekordu nie. Błąd odczytu zawartości nie zatrzymuje pliku od razu (WebKit przerywa odczyt przy zamykaniu strony): „czeka na Ponów” dopiero po 5 nieudanych odczytach z rzędu, a pasek o takich plikach mówi na każdej stronie.
+
+**W przeglądarce.** Baza `event-gallery` (magazyny `uploads` i `files`), klucz wydarzenia to jego id, więc po zmianie linku pliki ruszają z nowego. Rekord znika po potwierdzeniu albo usunięciu przez gościa; po 30 dniach jest sprzątany. Gdy IndexedDB nie działa, wysyłka działa jak przedtem, a strona nie obiecuje trwałości.
+
+**Do sprawdzenia na prawdziwym iPhonie** (nie da się tego pokryć testami):
+
+- [ ] film 200–500 MB i ubicie Safari w trakcie wysyłania
+- [ ] 100 zdjęć HEIC naraz
+- [ ] ponowny skan kodu QR, gdy stara karta została w tle
+- [ ] blokada ekranu na kilka minut
+- [ ] tryb prywatny i telefon z małą ilością miejsca
+- [ ] kod QR otwarty z Aparatu i ze skanera kodów (osobna przeglądarka ma osobną pamięć)
+
+### Faza 7b — Hardening i pilot
+
 - [ ] Testy e2e głównych flow na profilach mobilnych
 - [ ] Audyt dostępności (axe w Playwright)
 - [ ] Polityka prywatności / informacja dla gości (RODO): gdzie trafiają pliki, jak długo, jak usunąć
 - [ ] Przegląd całego repo: `npm run knip` i `npm run dupes` czyste, usunięty martwy kod
-- [ ] Sprzątanie osieroconych rekordów `media` w stanie `uploading` (każde ponowienie wysyłki tworzy nowy rekord; stare nie mają plików)
+- [ ] Sprzątanie osieroconych rekordów `media` w stanie `uploading` i `failed` (porzucone, usunięte z kolejki i sprzed `client_upload_id` nie mają plików albo mają niepełne)
 
 ### Faza 8 — Podpięcie Cloudflare i deploy
 

@@ -19,3 +19,21 @@ export async function findGuestMedia(
     );
   return record ?? null;
 }
+
+/** Plik gościa zarejestrowany wcześniej pod identyfikatorem z przeglądarki. */
+export async function findClientUpload(
+  db: Db,
+  ids: { eventId: string; guestId: string; clientUploadId: string },
+): Promise<MediaRecord | null> {
+  const [record] = await db
+    .select()
+    .from(media)
+    .where(
+      and(
+        eq(media.eventId, ids.eventId),
+        eq(media.guestId, ids.guestId),
+        eq(media.clientUploadId, ids.clientUploadId),
+      ),
+    );
+  return record ?? null;
+}

@@ -35,18 +35,31 @@ export function WishesScreen({
 }) {
   const wishes = useWishes(token, initialPage);
   const { refresh } = wishes;
-  const { items: uploads, uploadOpen } = useUploads();
+  const { items: uploads, uploadOpen, remove } = useUploads();
   const now = useNow();
   const attachment = useViewedAttachment(wishes.items);
 
   const publishedIds = new Set(wishes.items.map((wish) => wish.id));
-  const drafts = uploads.filter(
-    (upload) =>
-      upload.payload.wishId && !publishedIds.has(upload.payload.wishId),
+  const attachments = uploads.filter((upload) => upload.payload.wish);
+  const drafts = attachments.filter(
+    (upload) => !publishedIds.has(upload.payload.wish!.id),
   );
+  // Opublikowany wpis nie przyjmie już pliku, który się nie udał: nie ma też
+  // karty, na której gość mógłby go usunąć.
+  const obsolete = attachments
+    .filter(
+      (upload) =>
+        (upload.status === "rejected" || upload.status === "failed") &&
+        publishedIds.has(upload.payload.wish!.id),
+    )
+    .map((upload) => upload.id)
+    .join();
+  useEffect(() => {
+    if (obsolete) obsolete.split(",").forEach(remove);
+  }, [obsolete, remove]);
   // Gdy załącznik dotrze, wpis jest już opublikowany — odświeżamy listę od razu.
-  const finishedAttachments = uploads.filter(
-    (upload) => upload.payload.wishId && upload.status === "done",
+  const finishedAttachments = attachments.filter(
+    (upload) => upload.status === "done",
   ).length;
   useEffect(() => {
     if (finishedAttachments > 0) void refresh();

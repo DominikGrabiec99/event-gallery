@@ -89,6 +89,7 @@ describe("resolveGuestAccess", () => {
     expect(await access(event.token)).toEqual({
       status: "locked",
       event: {
+        id: event.id,
         token: event.token,
         name: event.name,
         type: event.type,
