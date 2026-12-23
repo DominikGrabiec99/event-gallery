@@ -199,21 +199,21 @@ Gdy wydarzenie ma hasło, wszystkie trasy poza `/access` wymagają ciasteczka do
 
 Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każda z `requireAdmin()`), a nie na REST. Poniższa tabela opisuje operacje; trasy `/api/admin/*` powstaną tylko tam, gdzie będą potrzebne (np. eksport).
 
-| Metoda         | Ścieżka                     | Opis                                        |
-| -------------- | --------------------------- | ------------------------------------------- |
-| GET/POST       | `/events`                   | lista / utworzenie                          |
-| GET/PATCH      | `/events/:id`               | szczegóły + statystyki / ustawienia, status |
-| POST           | `/events/:id/rotate-token`  | nowy link                                   |
-| GET            | `/events/:id/media?status`  | lista do moderacji                          |
-| PATCH          | `/media/:id`                | `{ status: visible / hidden }`              |
-| DELETE         | `/media/:id`                | usuwa wiersz i oba obiekty z R2             |
-| GET            | `/events/:id/wishes?status` | wpisy do moderacji                          |
-| PATCH / DELETE | `/wishes/:id`               | ukryj / pokaż / usuń (z załącznikiem)       |
-| GET            | `/events/:id/export/files`  | `?unpublished=1&cursor=` → id i rozmiary    |
-| POST           | `/events/:id/export/links`  | `{ mediaIds ≤100, includeUnpublished }`     |
-| GET            | `/events/:id/export/wishes` | `?unpublished=1` → `wpisy.txt`              |
-| GET            | `/events/:id/guestbook.pdf` | eksport księgi (patrz Faza 6c)              |
-| GET            | `/events/:id/usage`         | suma bajtów, liczby, szacowany koszt        |
+| Metoda         | Ścieżka                        | Opis                                        |
+| -------------- | ------------------------------ | ------------------------------------------- |
+| GET/POST       | `/events`                      | lista / utworzenie                          |
+| GET/PATCH      | `/events/:id`                  | szczegóły + statystyki / ustawienia, status |
+| POST           | `/events/:id/rotate-token`     | nowy link                                   |
+| GET            | `/events/:id/media?status`     | lista do moderacji                          |
+| PATCH          | `/media/:id`                   | `{ status: visible / hidden }`              |
+| DELETE         | `/media/:id`                   | usuwa wiersz i oba obiekty z R2             |
+| GET            | `/events/:id/wishes?status`    | wpisy do moderacji                          |
+| PATCH / DELETE | `/wishes/:id`                  | ukryj / pokaż / usuń (z załącznikiem)       |
+| GET            | `/events/:id/export/files`     | `?unpublished=1&cursor=` → id i rozmiary    |
+| POST           | `/events/:id/export/links`     | `{ mediaIds ≤100, includeUnpublished }`     |
+| GET            | `/events/:id/export/wishes`    | `?unpublished=1` → `wpisy.txt`              |
+| GET            | `/events/:id/guestbook/photos` | świeże linki do zdjęć księgi do druku       |
+| GET            | `/events/:id/usage`            | suma bajtów, liczby, szacowany koszt        |
 
 Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`, `EDIT_WINDOW_CLOSED`, `EVENT_NOT_FOUND`, `UPLOAD_CLOSED`, `FILE_TOO_LARGE`, `VIDEO_TOO_LONG`, `UNSUPPORTED_TYPE`, `RATE_LIMITED`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`.
 
@@ -231,6 +231,8 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 | 6   | Panel wydarzenia         | `/admin/events/[id]`                    | statystyki, R2 usage, ostatnio dodane, ustawienia                      |
 | 8   | Księga gości – lista     | `/e/[eventRef]/wishes`                  | pusta księga, ładowanie, odtwarzanie filmu w karcie                    |
 | 9   | Księga gości – nowy wpis | `/e/[eventRef]/wishes/new`              | walidacja, upload załącznika z postępem, edycja 15 min                 |
+| 10  | Wpis z kodu QR           | `/e/[eventRef]/wishes/[wishId]`         | wpis niedostępny (404), hasło                                          |
+| 11  | Księga do druku          | `/admin/events/[id]/guestbook/print`    | przygotowywanie zdjęć, błąd z ponowieniem, brak widocznych wpisów      |
 | 7   | Wydarzenia + link/QR     | `/admin`, `/admin/events/new`, `/share` | live podgląd linku i QR, rotacja tokenu, druk                          |
 
 ---
@@ -374,9 +376,14 @@ Ograniczenia: bez okna zapisu przeglądarka nie potwierdza zapisu (status „Prz
 
 ### Faza 6c — Księga do druku
 
-- [ ] Strona `/admin/events/[id]/guestbook/print` z CSS print (A5) → „Zapisz jako PDF”: strona tytułowa (nazwa, data), wpisy chronologicznie, zdjęcia z załączników
-- [ ] Filmy jako klatka + krótki link/QR do strony wpisu z filmem
-      **Gotowe gdy:** księga zapisuje się do PDF na komputerze, a QR otwiera film.
+- [x] Strona `/admin/events/[id]/guestbook/print` (wejście z zakładki Eksport) z CSS print (A5) → „Zapisz jako PDF”: strona tytułowa (nazwa, data), widoczne wpisy od najstarszego, zdjęcia z załączników
+- [x] Filmy jako klatka + kod QR do strony wpisu `/e/[eventRef]/wishes/[wishId]`
+
+**Gotowe gdy:** księga zapisuje się do PDF na komputerze, a QR otwiera film. ✅ Testy e2e (`tests/e2e/guestbook-print.spec.ts`). Wydruk na papierze i skan telefonem — do sprawdzenia ręcznie po Fazie 8.
+
+Jak to działa: zdjęcia są pobierane po dwa i pomniejszane w przeglądarce do rozmiaru w druku (do 124 × 65 mm przy 300 dpi, JPEG), więc dwa krótkie wpisy ze zdjęciem mieszczą się na stronie. Czego przeglądarka nie zdekoduje (np. HEIC w Chrome), to mała miniatura (oznaczona na ekranie, z autorem) albo ramka z informacją. Gdy ponowienie wykryje, że wpisy się zmieniły, druk jest zablokowany do odświeżenia strony. Przycisk druku działa dopiero po zdekodowaniu wszystkich obrazów; po błędzie można ponowić (ze świeżymi linkami z `/api/admin/events/:id/guestbook/photos`) albo świadomie wydrukować z ramkami. Strona wpisu pokazuje tylko widoczne wpisy (inaczej 404) i wymaga hasła wydarzenia.
+
+Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukrycie lub usunięcie wpisu i wyłączenie księgi. Drukować dopiero z docelową domeną (po Fazie 8).
 
 ### Faza 7 — Hardening i pilot
 
@@ -397,6 +404,8 @@ Ograniczenia: bez okna zapisu przeglądarka nie potwierdza zapisu (status „Prz
 - [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share, ZIP i eksporcie w panelu), z odsłoniętym `Content-Length`
 - [ ] CORS dla eksportu z panelu: `fetch` z domeny aplikacji do presigned GET w R2 (bez ciasteczek); sprawdzić na prawdziwym buckecie paczkę z kilkuset plików i link starszy niż 1 h (R2 musi odpowiedzieć 403 z nagłówkami CORS, inaczej przeglądarka widzi błąd sieci zamiast 403)
 - [ ] Wygaśnięcie sesji Cloudflare Access w trakcie eksportu: `fetch` do `/api/admin/*` dostaje przekierowanie na logowanie w innej domenie, więc dziś wygląda to jak brak sieci (nieudane pliki, „Spróbuj ponownie”). Wykryć to (`redirect: "manual"` → `opaqueredirect`) i pokazać „Sesja wygasła, odśwież stronę i zaloguj się”; pobrane paczki przetrwają odświeżenie. Ustawić długość sesji Access na co najmniej czas eksportu
+- [ ] Strona wpisu `/e/[eventRef]/wishes/[wishId]` otwarta dłużej niż godzinę: link do filmu wygasa, a „Spróbuj ponownie” używa tego samego adresu. Pobierać świeży link (albo przeładować stronę)
+- [ ] Film HEVC / `.mov` z iPhone’a otwarty z kodu QR na Androidzie: czy się odtwarza, a jeśli nie, czy „Otwórz plik” wystarcza
 - [ ] Presigned GET z `response-content-disposition` (nazwa pliku z `createDownloadUrl`)
 - [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)
 - [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową

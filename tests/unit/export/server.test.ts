@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { readPrintBook } from "@/features/export/book";
+import { bookAttachments } from "@/features/export/book-attachments";
 import {
   exportWishes,
   listExportFiles,
@@ -311,5 +313,51 @@ describe("skrót spisu wpisów", () => {
     expect((await exportWishes(ctx.db, event, false)).stamps).toEqual([
       visible,
     ]);
+  });
+});
+
+describe("readPrintBook", () => {
+  it("tylko widoczne wpisy, w kolejności pisania, z podpisem", async () => {
+    const event = await seedEvent(ctx.db, { showAuthor: false });
+    const other = await seedEvent(ctx.db);
+    const wish = (body: string, createdAt: number, overrides = {}) =>
+      seedWish(ctx.db, event.id, { body, createdAt, ...overrides });
+    // Zaakceptowany później niż młodszy wpis: kolejność wg pisania.
+    const first = await wish("pierwszy", 1_000, { publishedAt: 9_000 });
+    await wish("drugi", 2_000, { publishedAt: 3_000 });
+    await wish("ukryty", 1_500, { status: "hidden" });
+    await wish("oczekujący", 1_500, { status: "pending" });
+    await wish("szkic", 1_500, { status: "draft", publishedAt: null });
+    await seedWish(ctx.db, other.id, { body: "cudzy" });
+    const file = await seedMedia(ctx.db, bucket, event.id, {
+      wishId: first.id,
+    });
+    // Niedokończona wysyłka nie jest załącznikiem.
+    await seedMedia(ctx.db, bucket, event.id, {
+      wishId: first.id,
+      status: "uploading",
+      publishedAt: null,
+    });
+
+    const book = await readPrintBook(ctx.db, storage, event, 5_000);
+    const { entries } = book;
+    expect(book).toMatchObject({ pending: 1, readAt: 5_000 });
+    // Skrót nie zależy od chwili odczytu, a zmienia się z treścią księgi.
+    const again = await readPrintBook(ctx.db, storage, event);
+    expect(again.stamp).toBe(book.stamp);
+    await ctx.db
+      .update(wishes)
+      .set({ body: "poprawiony" })
+      .where(eq(wishes.id, first.id));
+    const edited = await readPrintBook(ctx.db, storage, event);
+    expect(edited.stamp).not.toBe(book.stamp);
+
+    expect(entries.map((entry) => entry.body)).toEqual(["pierwszy", "drugi"]);
+    expect(entries[0]).toMatchObject({
+      guestName: "Ania",
+      writtenAt: 1_000,
+      attachment: { id: file.id, kind: "photo", sizeBytes: 1000 },
+    });
+    expect(bookAttachments(entries).map((item) => item.id)).toEqual([file.id]);
   });
 });

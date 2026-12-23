@@ -45,14 +45,22 @@ export async function registerUpload(
   token: string,
   guestId: string,
   bytes: Buffer,
+  /** Inne pola rejestracji, np. typ filmu albo wpis (`wishId`). */
+  extra: Record<string, unknown> = {},
 ) {
   const response = await request.post(`/api/e/${token}/uploads`, {
-    data: { mime: "image/jpeg", sizeBytes: bytes.length, guestId },
+    data: {
+      mime: "image/jpeg",
+      sizeBytes: bytes.length,
+      guestId,
+      ...extra,
+    },
   });
   expect(response.status()).toBe(201);
   const upload = (await response.json()) as {
     mediaId: string;
     original: { url: string };
+    thumb: { url: string } | null;
   };
   return { ...upload, token, guestId, bytes };
 }
@@ -105,4 +113,63 @@ export async function goToNewWish(page: Page) {
   await page.getByRole("link", { name: "Wróć" }).click();
   await page.getByRole("link", { name: "Księga gości" }).click();
   await page.getByRole("link", { name: "Wpisz życzenia" }).click();
+}
+
+/**
+ * Wpis przez API, bez klikania formularza. Z plikiem publikuje się po wysłaniu
+ * załącznika; `thumb` to miniatura, którą zwykle robi przeglądarka.
+ */
+export async function addWish(
+  request: APIRequestContext,
+  token: string,
+  wish: {
+    body: string;
+    guestName?: string;
+    file?: { bytes: Buffer; mime?: string; thumb?: Buffer };
+  },
+): Promise<string> {
+  const guestId = crypto.randomUUID();
+  const { body, guestName = "Ania", file } = wish;
+  const response = await request.post(`/api/e/${token}/wishes`, {
+    data: { guestId, guestName, body, withAttachment: Boolean(file) },
+  });
+  expect(response.status()).toBe(201);
+  const { wishId } = (await response.json()) as { wishId: string };
+  if (file) {
+    const upload = await registerUpload(request, token, guestId, file.bytes, {
+      wishId,
+      mime: file.mime ?? "image/jpeg",
+      thumbSizeBytes: file.thumb?.length,
+    });
+    if (file.thumb) {
+      const put = await request.put(upload.thumb!.url, {
+        data: file.thumb,
+        headers: { "content-type": "image/jpeg" },
+      });
+      expect(put.ok()).toBe(true);
+    }
+    await finishUpload(request, upload);
+  }
+  return wishId;
+}
+
+/**
+ * Wolne łącze: strona jest już widoczna, ale skrypty dopiero się wczytują.
+ * `interact` działa na takiej stronie, potem skrypty dochodzą.
+ */
+export async function beforeScripts(
+  page: Page,
+  url: string,
+  interact: () => Promise<void>,
+): Promise<void> {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const scripts = /\/_next\/.*\.js/;
+  await page.route(scripts, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.goto(url, { waitUntil: "commit" });
+  await interact();
+  release();
 }

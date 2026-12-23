@@ -21,6 +21,7 @@ describe("strony gościa", () => {
         "[eventRef]/page.tsx",
         "[eventRef]/gallery/page.tsx",
         "[eventRef]/wishes/new/page.tsx",
+        "[eventRef]/wishes/[wishId]/page.tsx",
       ]),
     );
   });

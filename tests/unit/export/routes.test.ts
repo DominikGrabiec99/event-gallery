@@ -62,6 +62,7 @@ describe("trasy API admina", () => {
         "events/[id]/export/files/route.ts",
         "events/[id]/export/links/route.ts",
         "events/[id]/export/wishes/route.ts",
+        "events/[id]/guestbook/photos/route.ts",
       ]),
     );
   });

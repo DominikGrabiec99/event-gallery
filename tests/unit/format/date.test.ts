@@ -3,7 +3,9 @@ import {
   formatDuration,
   formatEventDate,
   formatTime,
+  formatDateTime,
   formatWarsawInput,
+  formatWrittenAt,
   parseWarsawInput,
 } from "@/lib/format/date";
 
@@ -65,5 +67,25 @@ describe("niepełny rok w polu datetime-local", () => {
     "",
   ])("%j → NaN", (value) => {
     expect(parseWarsawInput(value)).toBeNaN();
+  });
+});
+
+describe("formatWrittenAt", () => {
+  const day = "2028-06-17";
+
+  it("w dniu wydarzenia sama godzina, także tuż po i tuż przed północą", () => {
+    expect(formatWrittenAt(Date.UTC(2028, 5, 16, 22, 0), day)).toBe("00:00");
+    expect(formatWrittenAt(Date.UTC(2028, 5, 17, 21, 59), day)).toBe("23:59");
+  });
+
+  it("w inny dzień (czasu polskiego) albo bez daty wydarzenia data i godzina", () => {
+    // 17.06 23:59 i 18.06 00:00 czasu polskiego względem sąsiednich dni.
+    for (const [time, eventDate] of [
+      [Date.UTC(2028, 5, 16, 21, 59), day],
+      [Date.UTC(2028, 5, 17, 22, 0), day],
+      [Date.UTC(2028, 5, 17, 19, 0), null],
+    ] as const) {
+      expect(formatWrittenAt(time, eventDate)).toBe(formatDateTime(time));
+    }
   });
 });

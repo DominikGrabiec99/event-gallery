@@ -1,7 +1,10 @@
 "use client";
 
 import { Clock, Film, Play } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ViewerMedia } from "@/features/gallery/components/media-viewer";
 import { formatDuration, formatTime } from "@/lib/format/date";
+import { useClientValue } from "@/lib/hooks/use-client-value";
 import { cn } from "@/lib/utils/cn";
 import type { GalleryItem } from "@/lib/validation/gallery";
 import type { WishItem } from "@/lib/validation/wishes";
@@ -50,14 +53,45 @@ function AttachmentThumb({
   );
 }
 
+/** Załącznik od razu do obejrzenia (strona pojedynczego wpisu). */
+function AttachmentStage({ attachment }: { attachment: GalleryItem }) {
+  const { width, height, thumbUrl } = attachment;
+  // Odtwarzacz dopiero po hydratacji: zdarzeń wczytania i błędu sprzed niej
+  // React nie zobaczy i zostałoby wieczne „Wczytywanie”.
+  const hydrated = useClientValue(() => true, false);
+  return (
+    <div
+      className="relative flex max-h-[70dvh] min-h-60 w-full items-center justify-center overflow-hidden rounded-md bg-neutral-950 text-white"
+      style={{ aspectRatio: width && height ? width / height : 4 / 3 }}
+    >
+      {hydrated ? (
+        <ViewerMedia
+          item={attachment}
+          className="size-full object-contain"
+          openFileLink
+        />
+      ) : thumbUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- miniatura z presigned URL storage
+        <img src={thumbUrl} alt="" className="size-full object-contain" />
+      ) : (
+        <Skeleton className="absolute inset-0 rounded-none bg-white/10" />
+      )}
+    </div>
+  );
+}
+
 export function WishCard({
   wish,
   onOpenAttachment,
   children,
   className,
+  timeLabel,
 }: {
   wish: WishItem;
-  onOpenAttachment: (attachment: GalleryItem) => void;
+  /** Zamiast samej godziny, np. pełna data na stronie wpisu. */
+  timeLabel?: string;
+  /** Brak = zdjęcie albo odtwarzacz od razu w karcie, zamiast miniatury. */
+  onOpenAttachment?: (attachment: GalleryItem) => void;
   /** Akcje pod wpisem: edycja autora albo moderacja. */
   children?: React.ReactNode;
   className?: string;
@@ -71,19 +105,22 @@ export function WishCard({
           {wish.guestName}
         </h2>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {formatTime(wish.addedAt)}
+          {timeLabel ?? formatTime(wish.addedAt)}
           {wish.edited && " · edytowano"}
         </span>
       </header>
       <p className="text-[15px] leading-relaxed break-words whitespace-pre-line text-foreground/90">
         {wish.body}
       </p>
-      {wish.attachment && (
-        <AttachmentThumb
-          attachment={wish.attachment}
-          onOpen={() => onOpenAttachment(wish.attachment!)}
-        />
-      )}
+      {wish.attachment &&
+        (onOpenAttachment ? (
+          <AttachmentThumb
+            attachment={wish.attachment}
+            onOpen={() => onOpenAttachment(wish.attachment!)}
+          />
+        ) : (
+          <AttachmentStage attachment={wish.attachment} />
+        ))}
       {wish.status === "pending" && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock aria-hidden className="size-3.5" />

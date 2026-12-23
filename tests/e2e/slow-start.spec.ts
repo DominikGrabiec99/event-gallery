@@ -1,27 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
-import { fixture, tiles, wishCards } from "../helpers/guest";
-
-/**
- * Wolne łącze: strona jest już widoczna, ale skrypty dopiero się wczytują.
- * `interact` działa na takiej stronie, potem skrypty dochodzą.
- */
-async function beforeScripts(
-  page: Page,
-  url: string,
-  interact: () => Promise<void>,
-): Promise<void> {
-  let release = () => {};
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const scripts = /\/_next\/.*\.js/;
-  await page.route(scripts, async (route) => {
-    await released;
-    await route.continue();
-  });
-  await page.goto(url, { waitUntil: "commit" });
-  await interact();
-  release();
-}
+import { beforeScripts, fixture, tiles, wishCards } from "../helpers/guest";
 
 test("imię i pliki wybrane przed wczytaniem skryptów nie giną", async ({
   page,
