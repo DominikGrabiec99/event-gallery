@@ -54,6 +54,8 @@ export type UploadJournal = {
     state: { mediaId: string | undefined; sent: boolean },
   ): void;
   readCopy(id: string): Promise<File | null>;
+  /** Zawartości nie dało się odczytać; zwraca, który to raz z rzędu. */
+  unreadable(id: string): Promise<number>;
 };
 
 export function lostFileMessage(name: string): string {
@@ -61,6 +63,11 @@ export function lostFileMessage(name: string): string {
 }
 
 const UNREADABLE_MESSAGE = "Nie da się odczytać pliku, dodaj go ponownie.";
+/**
+ * Pojedynczy błąd odczytu nic nie znaczy (np. WebKit przerywa odczyt przy
+ * zamykaniu strony), więc „nieczytelny” orzekamy dopiero po kilku z rzędu.
+ */
+const MAX_READ_FAILURES = 5;
 const DELETED_MESSAGE =
   "Tego pliku nie ma już w galerii. Ponów, jeśli chcesz go dodać.";
 
@@ -232,8 +239,12 @@ export function createUploadProcessor(options: {
     if (!file && !stored) {
       throw new UploadError(lostFileMessage(item.name), false);
     }
-    // Ręcznie, nie „odrzucony”: chwilowy błąd odczytu nie może skasować kopii.
-    throw new UploadError(UNREADABLE_MESSAGE, false, { manual: true });
+    // Do tego czasu rekord zostaje „waiting” i nowa strona spróbuje sama.
+    // Potem ręcznie, nie „odrzucony”: kopii w telefonie nie kasujemy.
+    const persistent = (await journal.unreadable(item.id)) >= MAX_READ_FAILURES;
+    throw new UploadError(UNREADABLE_MESSAGE, !persistent, {
+      manual: persistent,
+    });
   }
 
   async function send(

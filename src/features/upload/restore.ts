@@ -34,14 +34,17 @@ type Message =
   | { type: "claimed" | "released" | "changed"; from: string };
 
 export type RestoreState = {
-  /** Ile plików tego wydarzenia wysyła inna karta (liczba początkowa). */
+  /** Ile plików tego wydarzenia wysyła teraz inna karta. */
   elsewhere: number;
+  /** Część z nich już poszła: nie ogłaszamy wtedy kolejnych liczb. */
+  elsewhereShrunk: boolean;
   /** Pliki odtworzone z telefonu i wysyłane. */
   resumed: ReadonlySet<string>;
 };
 
 export const NOTHING_RESTORED: RestoreState = {
   elsewhere: 0,
+  elsewhereShrunk: false,
   resumed: new Set(),
 };
 
@@ -62,6 +65,8 @@ export function createUploadRestorer(options: {
   const since = now();
   const able = () => (options.canSend?.() ?? true) && !queue.isHeld;
   let state = NOTHING_RESTORED;
+  /** Najwięcej plików widzianych naraz w innych kartach. */
+  let peak = 0;
   const listeners = new Set<() => void>();
   let channel: BroadcastChannel | null = null;
   /** Karty, które odpowiedziały → czy ustępują. */
@@ -105,8 +110,9 @@ export function createUploadRestorer(options: {
     record: UploadRecord,
     stored: boolean,
   ): QueueEntry<UploadPayload> {
-    // Bez zawartości da się najwyżej potwierdzić plik już zarejestrowany.
-    const sendable = record.state !== "waiting" || stored || !!record.sent;
+    // Bez zawartości da się najwyżej potwierdzić plik już wysłany; `none` =
+    // odrzucony na dobre, zawartość nie jest potrzebna.
+    const sendable = stored || !!record.sent || record.file === "none";
     const interrupted =
       record.state === "waiting" &&
       !record.sent &&
@@ -126,7 +132,8 @@ export function createUploadRestorer(options: {
         stored,
         unclaimed: !sendable,
       },
-      limit: record.limit,
+      // „Ponów” po zmianie limitu tylko, gdy jest co wysłać.
+      limit: stored || record.sent ? record.limit : undefined,
       rejectMessage:
         record.state === "rejected"
           ? record.message
@@ -152,7 +159,7 @@ export function createUploadRestorer(options: {
   async function read() {
     const items = queue.getSnapshot();
     const records = await vault.list();
-    return records && { items, records };
+    return records && { items, ...records };
   }
 
   /**
@@ -163,13 +170,10 @@ export function createUploadRestorer(options: {
     if (stopped) return;
     const found = await read();
     if (!found) return;
-    const { items, records } = found;
+    const { items, records, removed } = found;
     // „Nie zdążyliśmy zapisać”, a właściciel jednak wysłał: nie ma czego dodawać.
     for (const item of items) {
-      if (
-        item.payload.unclaimed &&
-        !records.some((record) => record.id === item.id)
-      ) {
+      if (item.payload.unclaimed && removed.has(item.id)) {
         queue.remove(item.id);
       }
     }
@@ -229,9 +233,10 @@ export function createUploadRestorer(options: {
     const resumed = entries.filter(
       (entry) => !entry.rejectMessage && !entry.manualMessage,
     );
+    peak = elsewhere && Math.max(peak, elsewhere);
     setState({
-      // Malejąca liczba byłaby odczytywana przez czytnik po każdym pliku.
-      elsewhere: elsewhere && Math.max(elsewhere, state.elsewhere),
+      elsewhere,
+      elsewhereShrunk: elsewhere < peak,
       resumed: new Set([...state.resumed, ...resumed.map((e) => e.id!)]),
     });
     queue.add(entries);
@@ -259,7 +264,9 @@ export function createUploadRestorer(options: {
     for (const item of found.items) {
       if (item.status === "done" || item.payload.unclaimed) continue;
       const record = found.records.find((entry) => entry.id === item.id);
-      const lost = record ? vault.isForeign(record) : vault.existed(item.id);
+      const lost = record
+        ? vault.isForeign(record)
+        : found.removed.has(item.id);
       if (lost) queue.remove(item.id);
     }
   }

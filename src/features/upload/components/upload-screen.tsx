@@ -25,7 +25,10 @@ const CLOSED_MESSAGE =
 /** Rezygnacja z niewysłanych plików; załączniki wpisów usuwa się w księdze. */
 function RemoveWaitingButton() {
   const { items, remove } = useUploads();
-  const waiting = items.filter((item) => isUnsent(item) && !item.payload.wish);
+  // Także zachowane po odmowie przez limit.
+  const waiting = items.filter(
+    (item) => (isUnsent(item) || item.limit) && !item.payload.wish,
+  );
   if (waiting.length === 0) return null;
   return (
     <ConfirmDialog

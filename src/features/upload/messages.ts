@@ -112,10 +112,33 @@ export function uploadNotices(
       text: `Wysłano ${count(sent, ["zaległy plik", "zaległe pliki", "zaległych plików"])}.`,
     });
   }
+  // Te pliki same nie ruszą, więc pasek nie może o nich milczeć.
+  const failed = items.filter((item) => item.status === "failed").length;
+  if (failed) {
+    const verb = pluralPl(failed, ["czeka", "czekają", "czeka"]);
+    notices.push({ text: `${count(failed, FILES)} ${verb} na „Ponów”.` });
+  }
+  const overLimit = items.filter((item) => item.limit).length;
+  if (overLimit) {
+    const verb = pluralPl(overLimit, [
+      "przekracza",
+      "przekraczają",
+      "przekracza",
+    ]);
+    notices.push({
+      text: `${count(overLimit, FILES)} ${verb} limit wydarzenia.`,
+    });
+  }
   if (restored.elsewhere) {
     const n = restored.elsewhere;
     const verb = pluralPl(n, ["wysyła", "wysyłają", "wysyła"]);
-    notices.push({ text: `${count(n, FILES)} ${verb} się w innej karcie.` });
+    // Bez liczby, gdy maleje: nie obiecuje więcej, niż zostało, a czytnik
+    // nie słyszy każdego pliku.
+    notices.push({
+      text: restored.elsewhereShrunk
+        ? "Reszta plików wysyła się w innej karcie."
+        : `${count(n, FILES)} ${verb} się w innej karcie.`,
+    });
   }
   if (lost) {
     notices.push({

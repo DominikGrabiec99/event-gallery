@@ -7,7 +7,7 @@ import { withTimeout } from "@/lib/async/timeout";
 import { randomUuid } from "@/lib/utils/uuid";
 import type { UploadRecord } from "@/lib/validation/upload-record";
 import type { UploadItem } from "./queue";
-import type { UploadStore } from "./store";
+import type { StoredUploads, UploadStore } from "./store";
 import type { UploadJournal, UploadPayload } from "./transport";
 
 /** Limity czekania na magazyn (ms). */
@@ -46,8 +46,8 @@ export function createUploadVault(
   const held = new Map<string, File>();
   /** Opis pliku dodanego tutaj, którego nie udało się (jeszcze) zapisać. */
   const unwritten = new Set<string>();
-  /** Rekordy, które widzieliśmy w magazynie: ich brak to czyjaś decyzja. */
-  const known = new Set<string>();
+  /** Nieudane odczyty z rzędu, także gdy magazyn ich nie przyjął. */
+  const readFailures = new Map<string, number>();
   let writing = false;
   /** Magazyn nie odpowiada: kolejne próby nie czekają. */
   let hung = false;
@@ -201,7 +201,9 @@ export function createUploadVault(
   const journal: UploadJournal = {
     async begin(id) {
       const me = tabId();
-      const read = attempt<{ record: UploadRecord | null } | null>(
+      const read = attempt<{
+        record: Awaited<ReturnType<UploadStore["update"]>>;
+      } | null>(
         () =>
           store
             .update(id, (record) =>
@@ -217,19 +219,39 @@ export function createUploadVault(
       const result = await read;
       // Magazyn nie odpowiedział: wysyłamy, duplikaty wyklucza serwer.
       if (!result) return true;
-      // Był i zniknął: ktoś go wysłał albo usunął w innej karcie.
-      return result.record ? !isForeign(result.record) : !known.has(id);
+      // Ślad po usunięciu: ktoś go wysłał albo usunął w innej karcie.
+      if (result.record === "removed") return false;
+      // Bez rekordu (nie zapisał się, wyczyszczony magazyn) plik jest nasz.
+      return !result.record || !isForeign(result.record);
     },
     end: (id) => void patch(id, { interruptions: 0 }),
     progress(id, { mediaId, sent }) {
       // Zapis zawartości trwa dalej: do potwierdzenia serwer może jej
       // jeszcze zażądać.
-      void patch(id, { mediaId, sent });
+      // Po rejestracji wiadomo, że plik dał się odczytać.
+      readFailures.delete(id);
+      void patch(id, { mediaId, sent, readFailures: undefined });
     },
     readCopy: (id) => {
       const file = held.get(id);
       if (file) return Promise.resolve(file);
       return attempt(() => store.getFile(id), null, waits.file);
+    },
+    async unreadable(id) {
+      const found = await attempt(
+        () =>
+          store.update(id, (record) => ({
+            ...record,
+            readFailures: (record.readFailures ?? 0) + 1,
+          })),
+        null,
+        waits.metadata,
+      );
+      const before =
+        found && found !== "removed" ? (found.readFailures ?? 0) : 0;
+      const count = Math.max(before, readFailures.get(id) ?? 0) + 1;
+      readFailures.set(id, count);
+      return count;
     },
   };
 
@@ -255,20 +277,16 @@ export function createUploadVault(
     }
     return meta.then((saved) => {
       for (const { record } of uploads) {
-        if (saved) {
-          unwritten.delete(record.id);
-          known.add(record.id);
-        } else {
-          setState(record.id, "unsaved");
-        }
+        if (saved) unwritten.delete(record.id);
+        else setState(record.id, "unsaved");
       }
       return saved;
     });
   }
 
-  /** Rekordy z telefonu; null, gdy magazyn nie działa. */
-  function list(): Promise<UploadRecord[] | null> {
-    return attempt<UploadRecord[] | null>(() => store.list(), null, waits.list);
+  /** Zawartość magazynu; null, gdy nie działa. */
+  function list(): Promise<StoredUploads | null> {
+    return attempt<StoredUploads | null>(() => store.list(), null, waits.list);
   }
 
   /**
@@ -295,8 +313,6 @@ export function createUploadVault(
     remove,
     isForeign,
     isStored,
-    /** Czy ta karta widziała rekord w magazynie. */
-    existed: (id: string) => known.has(id),
     sweep(cutoff: number): void {
       void attempt(() => store.sweep(cutoff), undefined, waits.list);
     },
@@ -318,13 +334,10 @@ export function createUploadVault(
     async heldAttachment(
       id: string,
     ): Promise<{ sending: boolean; file: File | null }> {
-      const record = (await list())?.find((entry) => entry.id === id);
+      const record = (await list())?.records.find((entry) => entry.id === id);
       const sending = record !== undefined && record.state !== "form";
       // Formularz przechodzi do tej karty, także po innej, już zamkniętej.
-      if (record?.state === "form") {
-        known.add(id);
-        void patch(id, { owner: tabId() });
-      }
+      if (record?.state === "form") void patch(id, { owner: tabId() });
       const file = sending ? null : await journal.readCopy(id);
       if (file) {
         held.set(id, file);
@@ -344,13 +357,11 @@ export function createUploadVault(
         null,
         waits.metadata,
       );
-      if (found?.owner === from) known.add(id);
-      return found?.owner === from;
+      return found !== "removed" && found?.owner === from;
     },
 
     /** Plik odtworzony z telefonu. */
     adopt(id: string, stored: boolean): void {
-      known.add(id);
       setState(id, stored ? "saved" : "unsaved");
     },
 
@@ -360,7 +371,9 @@ export function createUploadVault(
 
     /** Gość nacisnął „Ponów”. */
     retry(id: string): void {
+      readFailures.delete(id);
       void patch(id, {
+        readFailures: undefined,
         state: "waiting",
         interruptions: 0,
         limit: undefined,

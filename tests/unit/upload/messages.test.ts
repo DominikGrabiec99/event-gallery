@@ -26,6 +26,7 @@ const texts = (
 ) =>
   uploadNotices(list, saved, {
     elsewhere,
+    elsewhereShrunk: false,
     resumed: new Set(resumed.map((item) => item.id)),
   }).map((notice) => notice.text);
 
@@ -57,6 +58,26 @@ describe("uploadNotices", () => {
       "2 plików nie zdążyliśmy zapisać. Dodaj je ponownie.",
     ]);
     expect(texts(items(3, "queued"))).toEqual([]);
+  });
+
+  it("nieudane i ponad limit nie są przemilczane", () => {
+    expect(texts(items(1, "failed"))).toEqual(["1 plik czeka na „Ponów”."]);
+    const refused = items(2, "rejected").map((item) => ({
+      ...item,
+      limit: {},
+    }));
+    expect(texts(refused)).toEqual(["2 pliki przekraczają limit wydarzenia."]);
+  });
+
+  it("malejąca liczba plików w innej karcie: bez liczby", () => {
+    const notices = uploadNotices([], new Map(), {
+      elsewhere: 1,
+      elsewhereShrunk: true,
+      resumed: new Set(),
+    });
+    expect(notices).toEqual([
+      { text: "Reszta plików wysyła się w innej karcie." },
+    ]);
   });
 
   it("przy zmienionym linku obiecuje tylko zapisane", () => {

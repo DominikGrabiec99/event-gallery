@@ -408,6 +408,8 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 
 **Zmiany rekordu w przeglądarce tylko wstecz zgodne** (zasada przy schemacie w `src/lib/validation/upload-record.ts`): nieczytelnych rekordów nie kasujemy przed upływem 30 dni.
 
+**Usuwanie i błędy odczytu.** Usunięty plik zostawia w IndexedDB ślad `{ id, removed, createdAt }` (30 dni); tylko on albo cudzy właściciel każe innej karcie porzucić plik, sam brak rekordu nie. Błąd odczytu zawartości nie zatrzymuje pliku od razu (WebKit przerywa odczyt przy zamykaniu strony): „czeka na Ponów” dopiero po 5 nieudanych odczytach z rzędu, a pasek o takich plikach mówi na każdej stronie.
+
 **W przeglądarce.** Baza `event-gallery` (magazyny `uploads` i `files`), klucz wydarzenia to jego id, więc po zmianie linku pliki ruszają z nowego. Rekord znika po potwierdzeniu albo usunięciu przez gościa; po 30 dniach jest sprzątany. Gdy IndexedDB nie działa, wysyłka działa jak przedtem, a strona nie obiecuje trwałości.
 
 **Do sprawdzenia na prawdziwym iPhonie** (nie da się tego pokryć testami):

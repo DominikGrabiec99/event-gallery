@@ -241,6 +241,90 @@ describe("żywa, ale wstrzymana karta", () => {
   });
 });
 
+describe.each([
+  ["ręczny", new UploadError("Usunięty", false, { manual: true })],
+  ["ponad limit", new UploadError("Za duży", false, { limit: {} })],
+])("plik %s, którego nie ma w telefonie", (_, error) => {
+  async function failed() {
+    const memory = createMemoryUploadStore();
+    memory.faults.fail.add("putFile");
+    const upload = newUpload({ owner: "a" });
+    createUploadVault(memory.store).add([upload]);
+    await settle();
+    // Żywa karta z plikiem w pamięci, której wysyłka go odrzuciła.
+    const owner = openTab(memory, "a", { fail: error });
+    owner.queue.add([
+      {
+        id: upload.record.id,
+        name: upload.record.name,
+        sizeBytes: 1,
+        payload: { file: upload.file } as UploadPayload,
+      },
+    ]);
+    await settle();
+    owner.vault.settle(owner.queue.getSnapshot()[0]);
+    await settle();
+    return { memory, owner, id: upload.record.id };
+  }
+
+  it("zostaje przy żywej karcie", async () => {
+    const { memory, owner, id } = await failed();
+    const other = openTab(memory, "b");
+    await other.restorer.scan({ takeProblems: true });
+    expect(other.names()).toEqual([]);
+    expect(memory.get(id)?.owner).toBe("a");
+    await owner.restorer.resume();
+    expect(owner.queue.getSnapshot()[0].payload.file).not.toBeNull();
+  });
+
+  it("po martwej karcie jest tylko do dodania od nowa, bez „Ponów”", async () => {
+    const { memory, owner, id } = await failed();
+    owner.stop();
+    const other = openTab(memory, "b");
+    await other.restorer.scan();
+    const [item] = other.queue.getSnapshot();
+    expect(item).toMatchObject({
+      status: "rejected",
+      payload: { unclaimed: true },
+    });
+    expect(item.limit).toBeUndefined();
+    expect(memory.get(id)?.owner).toBe("a");
+  });
+});
+
+describe("wyczyszczony magazyn przy żywej karcie", () => {
+  it("pliki z pamięci zostają w kolejce", async () => {
+    const memory = await seed(newUpload({ owner: "a" }));
+    const tab = openTab(memory, "a");
+    await tab.restorer.scan();
+    memory.records.clear();
+    memory.files.clear();
+    await tab.restorer.resume();
+    expect(tab.names()).toHaveLength(1);
+  });
+});
+
+describe("licznik innej karty", () => {
+  it("nie pokazuje więcej, niż zostało", async () => {
+    const [a, b] = [newUpload({ owner: "a" }), newUpload({ owner: "a" })];
+    const memory = await seed(a, b);
+    const first = openTab(memory, "a");
+    await first.restorer.scan();
+    const second = openTab(memory, "b");
+    await second.restorer.scan();
+    expect(second.restorer.getState()).toMatchObject({
+      elsewhere: 2,
+      elsewhereShrunk: false,
+    });
+    await memory.store.remove([a.record.id]);
+    await second.restorer.scan();
+    expect(second.restorer.getState()).toMatchObject({
+      elsewhere: 1,
+      elsewhereShrunk: true,
+    });
+  });
+});
+
 describe("plik, który zniknął z magazynu", () => {
   it("utracona pozycja znika, gdy właściciel wysłał plik", async () => {
     const memory = createMemoryUploadStore();
@@ -332,7 +416,7 @@ describe("odtwarzanie stanów", () => {
     const tab = openTab(memory, "nowa");
     await tab.restorer.scan();
     await settle();
-    expect(memory.records.size).toBe(1);
+    expect(memory.live()).toHaveLength(1);
     expect(memory.files.size).toBe(1);
     expect(tab.names()).toEqual(["swiezy"]);
   });

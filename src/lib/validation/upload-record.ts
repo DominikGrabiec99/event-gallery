@@ -8,6 +8,8 @@
  * `optional()`, istniejącego nie wolno usunąć, zmienić mu nazwy ani typu, a do
  * `enum` nie dodajemy wartości bez obsługi w starym kodzie. `createdAt`
  * (liczba) zostaje zawsze: po nim sprzątamy to, czego nie umiemy odczytać.
+ * Obok rekordów leżą ślady po usuniętych plikach (`removed: true`), więc pole
+ * `removed` jest zajęte.
  */
 import { z } from "zod";
 import { idSchema } from "./common";
@@ -39,6 +41,8 @@ export const uploadRecordSchema = z.object({
   sent: z.boolean().optional(),
   /** Próby przerwane z rzędu (np. karta ubita w trakcie). */
   interruptions: z.int().nonnegative(),
+  /** Nieudane odczyty zawartości od ostatniego udanego. */
+  readFailures: z.int().nonnegative().optional(),
   wish: z
     .object({ id: z.string(), guestName: z.string(), body: z.string() })
     .optional(),

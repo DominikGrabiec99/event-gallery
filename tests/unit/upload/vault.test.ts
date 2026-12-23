@@ -75,7 +75,7 @@ describe("zapis plików", () => {
     vault.remove([upload.record.id]);
     await settle();
     expect(memory.files.size).toBe(0);
-    expect(memory.records.size).toBe(0);
+    expect(memory.live()).toEqual([]);
   });
 
   it("brak miejsca: praca z pamięci, ponowna próba po zwolnieniu rekordu", async () => {
@@ -94,7 +94,7 @@ describe("zapis plików", () => {
     await settle();
     expect(vault.getStates().get(big.record.id)).toBe("saved");
     expect(memory.files.has(big.record.id)).toBe(true);
-    expect(memory.records.has(done.record.id)).toBe(false);
+    expect(memory.live()).toEqual([big.record.id]);
   });
 
   it.each(["fail", "hang"] as const)(
@@ -199,7 +199,7 @@ describe("nieczytelne rekordy", () => {
     });
     memory.files.set("sierota", upload.file);
 
-    expect(await vault.list()).toEqual([]);
+    expect((await vault.list())?.records).toEqual([]);
     vault.sweep(createdAt - 1);
     await settle();
     expect([...memory.records.keys()]).toEqual([id]);
@@ -229,7 +229,59 @@ describe("nieczytelne rekordy", () => {
   });
 });
 
-describe("rekord, który zniknął", () => {
+describe("usunięty rekord", () => {
+  it("zostawia ślad bez zawartości, którego zmiany nie ruszają", async () => {
+    const { memory, vault } = setup();
+    const upload = newUpload();
+    const { id } = upload.record;
+    vault.add([upload]);
+    await settle();
+    vault.remove([id]);
+    vault.journal.progress(id, { mediaId: "m", sent: true });
+    vault.retry(id);
+    await settle();
+    expect(memory.records.get(id)).toEqual({
+      id,
+      removed: true,
+      createdAt: expect.any(Number),
+    });
+    expect(memory.files.size).toBe(0);
+    expect(await vault.list()).toEqual({ records: [], removed: new Set([id]) });
+
+    // Zawartość zapisana mimo śladu (inna karta) nie przetrwa sprzątania.
+    memory.files.set(id, upload.file);
+    vault.sweep(Date.now() - 1000);
+    await settle();
+    expect(memory.files.size).toBe(0);
+    expect(memory.records.size).toBe(1);
+    vault.sweep(Date.now() + 1000);
+    await settle();
+    expect(memory.records.size).toBe(0);
+  });
+
+  it("bez daty dostaje ją przy sprzątaniu, a potem znika", async () => {
+    const { memory, vault } = setup();
+    memory.records.set("zepsuty", { id: "zepsuty" });
+    vault.sweep(Date.now() - 1000);
+    await settle();
+    expect(memory.records.get("zepsuty")).toMatchObject({
+      createdAt: expect.any(Number),
+    });
+    vault.sweep(Date.now() + 1000);
+    await settle();
+    expect(memory.records.size).toBe(0);
+  });
+
+  it("wyczyszczony magazyn to nie usunięcie", async () => {
+    const { memory, vault } = setup();
+    const upload = newUpload();
+    vault.add([upload]);
+    await settle();
+    memory.records.clear();
+    memory.files.clear();
+    expect(await vault.journal.begin(upload.record.id)).toBe(true);
+  });
+
   it("usunięty gdzie indziej nie jest wysyłany; nigdy niezapisany tak", async () => {
     const { memory, vault } = setup();
     const upload = newUpload();

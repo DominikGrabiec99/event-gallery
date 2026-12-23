@@ -6,6 +6,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLimitsStore } from "@/features/upload/limits-store";
+import { uploadNotices } from "@/features/upload/messages";
 import { UploadQueue } from "@/features/upload/queue";
 import { createUploadRestorer } from "@/features/upload/restore";
 import { completeUpload, createUpload } from "@/features/upload/server";
@@ -105,7 +106,10 @@ class FakeRequest {
   }
 }
 
-function openTab(memory: ReturnType<typeof createMemoryUploadStore>) {
+function openTab(
+  memory: ReturnType<typeof createMemoryUploadStore>,
+  { retries = true } = {},
+) {
   const tabId = crypto.randomUUID();
   const vault = createUploadVault(memory.store, { tabId: () => tabId });
   const queue = new UploadQueue<UploadPayload>({
@@ -118,6 +122,7 @@ function openTab(memory: ReturnType<typeof createMemoryUploadStore>) {
     }),
     isOnline: () => online,
     schedule: (callback) => {
+      if (!retries) return () => {};
       const timer = setTimeout(callback, 1);
       return () => clearTimeout(timer);
     },
@@ -166,7 +171,7 @@ async function expectOneVisible(
   memory: ReturnType<typeof createMemoryUploadStore>,
 ) {
   await vi.waitFor(async () => {
-    expect(memory.records.size).toBe(0);
+    expect(memory.live()).toEqual([]);
   });
   expect(await rows()).toMatchObject([{ status: "visible" }]);
   expect((await rows())[0].thumbKey).not.toBeNull();
@@ -309,6 +314,69 @@ describe("zawartość pliku", () => {
       "Nie da się odczytać pliku",
     );
     expect([...memory.records.values()]).toMatchObject([{ state: "manual" }]);
+  });
+
+  /** Plik, którego odczyt zawodzi, dopóki `broken`. */
+  function flaky(memory: ReturnType<typeof createMemoryUploadStore>) {
+    const state = { broken: true };
+    const getFile = memory.store.getFile;
+    memory.store.getFile = async (id) => {
+      const file = await getFile(id);
+      if (file) {
+        const slice = File.prototype.slice.bind(file);
+        file.slice = (...args) => {
+          if (state.broken) throw new Error("NotReadableError");
+          return slice(...args);
+        };
+      }
+      return file;
+    };
+    return state;
+  }
+
+  it("odczyt przerwany przy zamykaniu strony: nowa wysyła sama", async () => {
+    const memory = createMemoryUploadStore();
+    const reading = flaky(memory);
+    // Strona znika przed ponowieniem.
+    const dying = openTab(memory, { retries: false });
+    online = false;
+    add(dying);
+    await settle();
+    Object.assign(dying.queue.getSnapshot()[0].payload, { file: unreadable() });
+    online = true;
+    dying.queue.setOnline(true);
+    await vi.waitFor(() => expect(dying.status()).toBe("retrying"));
+    await settle();
+    expect([...memory.records.values()]).toMatchObject([
+      { state: "waiting", readFailures: 1 },
+    ]);
+
+    reading.broken = false;
+    await reload(memory);
+    await expectOneVisible(memory);
+  });
+
+  it("trwale nieczytelny kończy się po kilku próbach i widać go w pasku", async () => {
+    const memory = createMemoryUploadStore();
+    flaky(memory);
+    const first = await sendUnreadable(memory);
+    await vi.waitFor(() => expect(first.status()).toBe("failed"));
+    await settle();
+    expect([...memory.records.values()]).toMatchObject([
+      { state: "manual", readFailures: 5 },
+    ]);
+    expect(calls).toEqual([]);
+
+    const next = await reload(memory);
+    await vi.waitFor(() => expect(next.status()).toBe("failed"));
+    expect(
+      uploadNotices(
+        next.queue.getSnapshot(),
+        next.vault.getStates(),
+        next.restorer.getState(),
+      ),
+    ).toEqual([{ text: "1 plik czeka na „Ponów”." }]);
+    expect(calls).toEqual([]);
   });
 
   it("magazyn, który nie działa, nie przeszkadza w wysyłce", async () => {

@@ -249,6 +249,15 @@ export function UploadProvider({
     [eventId, token, vault],
   );
 
+  /** Załącznik, który już jest w kolejce, to wpis wysłany wcześniej. */
+  const heldAttachment = useCallback<UploadVault["heldAttachment"]>(
+    async (id) =>
+      queue.getSnapshot().some((item) => item.id === id)
+        ? { sending: true, file: null }
+        : vault.heldAttachment(id),
+    [queue, vault],
+  );
+
   const addFiles = useCallback(
     (files: Iterable<File>, options?: AddOptions) => {
       const picked = [...files].map((file) => {
@@ -321,7 +330,7 @@ export function UploadProvider({
         if (record) vault.hold({ file, record });
         return id;
       },
-      heldAttachment: vault.heldAttachment,
+      heldAttachment,
     }),
     [
       eventId,
@@ -332,6 +341,7 @@ export function UploadProvider({
       restored,
       limitsStore,
       addFiles,
+      heldAttachment,
       unlock,
       resume,
       queue,

@@ -108,7 +108,7 @@ async function rotateLink(admin: Page, panel: string, oldLink: string) {
   return (await admin.getByTestId("guest-link").textContent())!.trim();
 }
 
-/** Zawartość magazynu w przeglądarce. */
+/** Zawartość magazynu w przeglądarce, bez śladów po usuniętych plikach. */
 const stored = (page: Page) =>
   page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -116,15 +116,15 @@ const stored = (page: Page) =>
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const count = (name: string) =>
-      new Promise<number>((resolve) => {
-        if (!db.objectStoreNames.contains(name)) return resolve(0);
-        const request = db.transaction(name).objectStore(name).count();
+    const read = (name: string) =>
+      new Promise<{ removed?: boolean }[]>((resolve) => {
+        if (!db.objectStoreNames.contains(name)) return resolve([]);
+        const request = db.transaction(name).objectStore(name).getAll();
         request.onsuccess = () => resolve(request.result);
       });
     const result = {
-      uploads: await count("uploads"),
-      files: await count("files"),
+      uploads: (await read("uploads")).filter((entry) => !entry.removed).length,
+      files: (await read("files")).length,
     };
     db.close();
     return result;

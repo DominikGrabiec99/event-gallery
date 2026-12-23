@@ -12,7 +12,7 @@ export function StaleLinkUploads({ token }: { token: string }) {
   useEffect(() => {
     const vault = createUploadVault(createIdbUploadStore());
     void (async () => {
-      const records = (await vault.list())?.filter(
+      const records = (await vault.list())?.records.filter(
         (record) => record.token === token && record.state === "waiting",
       );
       if (!records) return;

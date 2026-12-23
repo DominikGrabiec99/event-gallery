@@ -1,6 +1,8 @@
 import {
-  isExpired,
-  validRecords,
+  isRemoved,
+  readUploads,
+  swept,
+  tombstone,
   type UploadStore,
 } from "@/features/upload/store";
 import type { UploadRecord } from "@/lib/validation/upload-record";
@@ -27,24 +29,27 @@ export function createMemoryUploadStore() {
     return Promise.resolve(run());
   }
 
-  const find = (id: string) => validRecords([records.get(id)])[0] ?? null;
+  const find = (id: string) =>
+    readUploads([records.get(id)]).records[0] ?? null;
   const drop = (id: string) => {
-    records.delete(id);
+    records.set(id, tombstone(id));
     files.delete(id);
   };
 
   const store: UploadStore = {
     list: () =>
       operation("list", () =>
-        structuredClone(validRecords([...records.values()])),
+        structuredClone(readUploads([...records.values()])),
       ),
     sweep: (cutoff) =>
       operation("sweep", () => {
         for (const [id, value] of records) {
-          if (isExpired(value, cutoff)) records.delete(id);
+          const next = swept(value, cutoff);
+          if (next) records.set(id, next);
+          else records.delete(id);
         }
         for (const id of files.keys()) {
-          if (!records.has(id)) files.delete(id);
+          if (!records.has(id) || isRemoved(records.get(id))) files.delete(id);
         }
       }),
     put: (next) =>
@@ -55,6 +60,7 @@ export function createMemoryUploadStore() {
       }),
     update: (id, change) =>
       operation("update", () => {
+        if (isRemoved(records.get(id))) return "removed";
         const found = find(id);
         const next = found && change(structuredClone(found));
         if (next) {
@@ -80,5 +86,7 @@ export function createMemoryUploadStore() {
     records,
     files,
     get: (id: string) => find(id) as UploadRecord | null,
+    /** Identyfikatory rekordów, które nie są śladem po usuniętym pliku. */
+    live: () => [...records.keys()].filter((id) => !isRemoved(records.get(id))),
   };
 }
