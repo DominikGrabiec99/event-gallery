@@ -51,5 +51,10 @@ export function describeOutsideExport({
     "niedokończone życzenia",
     "niedokończonych życzeń",
   ]);
-  return `${formatFileCount(files)}, ${drafts} ${wishes}`;
+  return [
+    files > 0 && formatFileCount(files),
+    drafts > 0 && `${drafts} ${wishes}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }

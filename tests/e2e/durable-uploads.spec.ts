@@ -11,7 +11,14 @@ import {
   setEventPassword,
 } from "../helpers/admin-events";
 import { openStoringContext } from "../helpers/context";
-import { fixture, tiles, uploadRow as row, wishCards } from "../helpers/guest";
+import {
+  beforeScripts,
+  fillWish,
+  fixture,
+  tiles,
+  uploadRow as row,
+  wishCards,
+} from "../helpers/guest";
 
 const test = base.extend({
   context: async ({ browserName, browser }, provide, testInfo) => {
@@ -345,6 +352,53 @@ test("formularz wpisu i załącznik wracają po przeładowaniu; wpis jest jeden"
   await page.goto(`${guestLink}/wishes/new`);
   await expect(page.getByLabel("Życzenia")).toHaveValue("");
   await expect(page.getByText("photo.jpg")).toHaveCount(0);
+});
+
+test("nowy wpis przed wczytaniem skryptów nie gubi zdjęcia poprzedniego", async ({
+  page,
+}) => {
+  const { guestLink } = await createPanelEvent(page, test.info(), "Dwa wpisy");
+  const newWish = `${guestLink}/wishes/new`;
+  const submit = page.getByRole("button", { name: "Dodaj wpis" });
+  const draft = () =>
+    page.evaluate(() =>
+      Object.entries(localStorage).find(([key]) =>
+        key.startsWith("event-gallery:wish:"),
+      ),
+    );
+
+  await page.goto(newWish);
+  await page.waitForLoadState("networkidle");
+  await fillWish(page, "Pierwszy wpis");
+  await expect(page.getByText("photo.jpg")).toBeVisible();
+  const saved = (await draft())!;
+  const files = await holdFiles(page);
+  await submit.click();
+  await expect(page).toHaveURL(/\/wishes$/);
+  await expect.poll(files.started).toBe(1);
+  // Karta ubita, zanim formularz zdążył się wyczyścić.
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    saved,
+  );
+
+  await beforeScripts(page, newWish, () =>
+    fillWish(page, "Drugi wpis", "portrait.png"),
+  );
+  await expect(page.getByText("portrait.png")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel("Życzenia")).toHaveValue("Drugi wpis");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page).toHaveURL(/\/wishes$/);
+  await files.release();
+  for (const body of ["Pierwszy wpis", "Drugi wpis"]) {
+    await expect(
+      wishCards(page)
+        .filter({ hasText: body })
+        .getByRole("button", { name: "Pokaż zdjęcie" }),
+    ).toBeVisible({ timeout: 30_000 });
+  }
+  await expect(wishCards(page)).toHaveCount(2);
 });
 
 test("zamknięte dodawanie zatrzymuje pliki, a otwarcie je wysyła", async ({

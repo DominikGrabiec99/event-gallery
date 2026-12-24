@@ -187,19 +187,19 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 
 ### Gość (`/api/e/:token/...`)
 
-| Metoda         | Ścieżka                              | Opis                                                                                                  |
-| -------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| POST           | `/access`                            | `{ password }` → 204 + ciasteczko dostępu (bez hasła w wydarzeniu: 204 bez ciasteczka)                |
-| POST           | `/uploads`                           | `{ mime, sizeBytes, durationS?, guestId, guestName?, clientUploadId? }`, odpowiedź w Fazie 7a         |
-| POST           | `/uploads/:mediaId/complete`         | weryfikuje obiekt w storage (HEAD), ustawia status                                                    |
-| GET            | `/media?filter&guestId&cursor&since` | lista z adresami miniatur i oryginałów                                                                |
-| DELETE         | `/media/:mediaId`                    | tylko gdy `guestId` się zgadza                                                                        |
-| POST           | `/downloads`                         | `{ mediaIds (max 100) }` → linki `attachment` z nazwami + `missingIds`; 403 `DOWNLOAD_DISABLED`       |
-| GET            | `/limits`                            | aktualne limity pliku i długość wpisu (`no-store`)                                                    |
-| GET            | `/wishes?guestId&cursor&since`       | lista wpisów z adresami załączników                                                                   |
-| POST           | `/wishes`                            | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
-| POST           | `/wishes/:wishId/publish`            | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
-| PATCH / DELETE | `/wishes/:wishId`                    | tylko autor (`guestId`), do 15 min od utworzenia                                                      |
+| Metoda         | Ścieżka                              | Opis                                                                                                                                     |
+| -------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| POST           | `/access`                            | `{ password }` → 204 + ciasteczko dostępu (bez hasła w wydarzeniu: 204 bez ciasteczka)                                                   |
+| POST           | `/uploads`                           | `{ mime, sizeBytes, durationS?, width?, height?, thumbSizeBytes?, guestId, guestName?, wishId?, clientUploadId? }`, odpowiedź w Fazie 7a |
+| POST           | `/uploads/:mediaId/complete`         | weryfikuje obiekt w storage (HEAD), ustawia status                                                                                       |
+| GET            | `/media?filter&guestId&cursor&since` | lista z adresami miniatur i oryginałów                                                                                                   |
+| DELETE         | `/media/:mediaId`                    | tylko gdy `guestId` się zgadza                                                                                                           |
+| POST           | `/downloads`                         | `{ mediaIds (max 100) }` → linki `attachment` z nazwami + `missingIds`; 403 `DOWNLOAD_DISABLED`                                          |
+| GET            | `/limits`                            | aktualne limity pliku i długość wpisu (`no-store`)                                                                                       |
+| GET            | `/wishes?guestId&cursor&since`       | lista wpisów z adresami załączników                                                                                                      |
+| POST           | `/wishes`                            | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId`                                    |
+| POST           | `/wishes/:wishId/publish`            | publikuje szkic bez załącznika (gdy upload się nie udał)                                                                                 |
+| PATCH / DELETE | `/wishes/:wishId`                    | tylko autor (`guestId`), do 15 min od utworzenia                                                                                         |
 
 Dane ekranów (nazwa, data, czy można dodawać) strony `/e/*` czytają na serwerze, bez osobnej trasy.
 

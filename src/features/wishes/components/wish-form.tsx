@@ -2,7 +2,14 @@
 
 import { Film, ImagePlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { GuestNameField } from "@/components/guest/guest-name-field";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -105,6 +112,10 @@ export function WishForm({
   const picked = useRef(false);
   // Zapisany formularz to wpis, który już poszedł; pierwsza zmiana zaczyna nowy.
   const alreadySent = useRef(false);
+  // Tekst wpisany, zanim było wiadomo, czy zapisany formularz już poszedł.
+  const typed = useRef<string | null>(null);
+  // Rozstrzygnięcie losu zapisanego załącznika; do tego czasu go nie ruszamy.
+  const restored = useRef<Promise<void>>(undefined);
   const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -125,12 +136,14 @@ export function WishForm({
     void refreshLimits();
   }, [refreshLimits]);
 
+  const changeBodyLater = useEffectEvent(changeBody);
+
   useEffect(() => {
     const saved = readWishDraft(eventId).attachment;
-    if (!saved || picked.current) return;
+    if (!saved) return;
     let left = false;
-    setRestoring(true);
-    void withTimeout(heldAttachment(saved.uploadId), RESTORE_MS, {
+    if (!picked.current) setRestoring(true);
+    restored.current = withTimeout(heldAttachment(saved.uploadId), RESTORE_MS, {
       sending: false,
       file: null,
     }).then(({ sending, file }) => {
@@ -140,7 +153,10 @@ export function WishForm({
         // Wpis poszedł, zanim strona zniknęła: załącznik już się wysyła.
         // Czyścimy tylko ekran, a zapis zostaje do dotarcia pliku.
         alreadySent.current = true;
-        setBody("");
+        if (typed.current) changeBodyLater(typed.current);
+        else setBody("");
+      } else if (picked.current) {
+        // Nowy plik zastąpi zapisany w `pickFile`.
       } else if (file) {
         setAttachment({ uploadId: saved.uploadId, file });
       } else {
@@ -165,6 +181,7 @@ export function WishForm({
 
   // Zapis na bieżąco: ekran hasła albo przeładowanie może przyjść w każdej chwili.
   function changeBody(value: string) {
+    typed.current = value;
     startFresh();
     setBody(value);
     saveWishDraft(eventId, { body: value });
@@ -180,8 +197,6 @@ export function WishForm({
   async function pickFile(chosen: File | undefined) {
     if (!chosen) return;
     picked.current = true;
-    startFresh();
-    setRestoring(false);
     setChecking(true);
     const problem = await checkLimits((current) =>
       checkMediaFile(
@@ -189,6 +204,9 @@ export function WishForm({
         current,
       ),
     );
+    // Załącznik wpisu, który już poszedł, musi dotrzeć: nie wolno go usunąć.
+    await restored.current;
+    startFresh();
     setChecking(false);
     setErrors((previous) => ({
       ...previous,

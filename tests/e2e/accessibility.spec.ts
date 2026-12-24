@@ -11,6 +11,7 @@ import { onlyOn } from "../helpers/download";
 import {
   addWish,
   expectNoSideScroll,
+  fillWish,
   finishUpload,
   fixture,
   registerUpload,
@@ -137,6 +138,41 @@ test("ekrany gościa i okna", async ({ page }, testInfo) => {
   await expectAccessible(page, "ekran hasła z błędem");
   await scan(page, `${guestLink}/privacy`);
   expect((await page.request.get(`/api/e/${token}/media`)).status()).toBe(401);
+});
+
+test("wpis z kodu QR i niewysłane pliki", async ({ page }, testInfo) => {
+  page.on("dialog", (dialog) => void dialog.accept().catch(() => {}));
+  const { guestLink } = await createPanelEvent(
+    page,
+    testInfo,
+    "Dostępność w drodze",
+  );
+  const bytes = await readFile(fixture("photo.jpg"));
+  const wishId = await addWish(page.request, guestLink.slice(-10), {
+    body: "Sto lat",
+    file: { bytes },
+  });
+  await visit(page, `${guestLink}/wishes/${wishId}`);
+  await expect(page.getByText("Sto lat")).toBeVisible();
+  await expectAccessible(page, "wpis z kodu QR");
+
+  // Wysyłka wisi, więc pliki czekają.
+  await page.route(/\/originals\//, () => {});
+  await visit(page, `${guestLink}/upload`);
+  await page
+    .getByLabel(/Wybierz zdjęcia i filmy/)
+    .setInputFiles(fixture("photo.jpg"));
+  await page.getByRole("button", { name: "Usuń oczekujące pliki" }).click();
+  await dialogScan(page, "usunięcie oczekujących plików");
+
+  await visit(page, `${guestLink}/wishes/new`);
+  await fillWish(page, "W drodze");
+  await page.getByRole("button", { name: "Dodaj wpis" }).click();
+  await expect(page).toHaveURL(/\/wishes$/);
+  await expect(
+    page.getByRole("article").filter({ hasText: "Twój wpis" }),
+  ).toContainText("W drodze");
+  await expectAccessible(page, "wpis w trakcie wysyłania");
 });
 
 test("ekrany panelu i okna", async ({ page }, testInfo) => {

@@ -91,14 +91,17 @@ export async function openGuest(
 
 export const wishCards = (page: Page) => page.getByRole("article");
 
+/** Wypełnia otwarty formularz wpisu, bez wysyłania. */
+export async function fillWish(page: Page, body: string, file = "photo.jpg") {
+  await page.getByLabel("Podpis").fill("Ania");
+  await page.getByLabel("Życzenia").fill(body);
+  await page.getByLabel("Dodaj zdjęcie lub film").setInputFiles(fixture(file));
+}
+
 export async function writeWish(page: Page, guestLink: string, body: string) {
   await page.goto(`${guestLink}/wishes/new`);
   await page.waitForLoadState("networkidle");
-  await page.getByLabel("Podpis").fill("Ania");
-  await page.getByLabel("Życzenia").fill(body);
-  await page
-    .getByLabel("Dodaj zdjęcie lub film")
-    .setInputFiles(fixture("photo.jpg"));
+  await fillWish(page, body);
   await page.getByRole("button", { name: "Dodaj wpis" }).click();
   await expect(page).toHaveURL(/\/wishes$/);
   await expect(

@@ -96,7 +96,7 @@ src/
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
-    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput)
+    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput, useReturnFocus)
     async/                   # retryWithBackoff, chunk, mapLimit
     browser/                 # triggerDownload, image.ts (wczytanie i zmniejszanie obrazu), idb.ts, local-store.ts
     format/                  # bajty, daty, slug, odmiana liczebników

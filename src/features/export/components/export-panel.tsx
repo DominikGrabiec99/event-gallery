@@ -131,12 +131,15 @@ export function ExportPanel({
               Paczki nie obejmują niedokończonych rzeczy:{" "}
               {describeOutsideExport(state.outside)}.
             </p>
-            <Link
-              href={deletePath(eventId)}
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
-            >
-              Zobacz, co można odzyskać (nic nie zostanie usunięte)
-            </Link>
+            {/* Przejście na inną stronę przerwałoby pobieranie paczki. */}
+            {!busy && (
+              <Link
+                href={deletePath(eventId)}
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Zobacz, co można odzyskać (nic nie zostanie usunięte)
+              </Link>
+            )}
           </div>
         )}
         {state.skipped > 0 && (
