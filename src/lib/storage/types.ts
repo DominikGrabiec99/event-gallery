@@ -11,13 +11,11 @@ export type UploadOptions = {
 export type DownloadOptions = {
   /** Nazwa pliku przy pobieraniu (Content-Disposition: attachment). */
   filename?: string;
-  /** Czas ważności linku w sekundach (używany przez adapter R2). */
-  expiresIn?: number;
 };
 
 /**
  * Jedyny sposób dostępu do plików w aplikacji.
- * Implementacje: LocalStorageAdapter (dev/test), R2PresignedStorageAdapter (Faza 8).
+ * Implementacje: LocalStorageAdapter (dev/test), R2PresignedStorageAdapter (prod).
  */
 export interface StorageAdapter {
   createUploadTarget(key: string, opts: UploadOptions): Promise<UploadTarget>;
@@ -28,7 +26,7 @@ export interface StorageAdapter {
   listKeys(prefix: string, limit: number): Promise<string[]>;
 }
 
-/** Minimalny podzbiór API bindingu R2, z którego korzysta lokalny storage. */
+/** Minimalny podzbiór API bindingu R2, z którego korzysta adaptery storage. */
 export interface StorageBucket {
   put(
     key: string,

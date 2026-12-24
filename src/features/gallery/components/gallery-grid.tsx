@@ -187,6 +187,7 @@ export function GalleryGrid({
               setViewerParam(gallery.items[index].id, "replace")
             }
             onClose={closeViewer}
+            onRetry={refresh}
             notice={fallback.notice}
             renderActions={
               allowDownload

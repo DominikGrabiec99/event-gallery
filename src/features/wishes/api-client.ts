@@ -17,6 +17,12 @@ export function fetchWishesPage(
   });
 }
 
+export function fetchWish(token: string, wishId: string): Promise<WishItem> {
+  return apiFetch(`${base(token)}/${wishId}`, {
+    fallbackMessage: "Nie udało się wczytać wpisu.",
+  });
+}
+
 export function createWish(
   token: string,
   input: {

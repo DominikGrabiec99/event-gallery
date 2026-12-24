@@ -11,7 +11,7 @@ import { findRoutes } from "../../helpers/routes";
 const state = vi.hoisted(() => ({
   db: null as unknown,
   storage: null as unknown,
-  env: {} as { ADMIN_DEV_BYPASS?: string },
+  env: {} as { APP_ENV?: string; ADMIN_DEV_BYPASS?: string },
   dbCalls: 0,
 }));
 vi.mock("@/lib/db/client", () => ({
@@ -22,7 +22,9 @@ vi.mock("@/lib/db/client", () => ({
 }));
 vi.mock("@/lib/storage", () => ({ getStorage: () => state.storage }));
 vi.mock("@/lib/cloudflare/env", () => ({ getEnv: () => state.env }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost" }),
+}));
 
 const api = findRoutes("api/admin");
 const { routes } = api;
@@ -81,7 +83,7 @@ describe("trasy API admina", () => {
   });
 
   it.each(routes)("%s: odpowiada bez cache", async (file) => {
-    state.env = { ADMIN_DEV_BYPASS: "1" };
+    state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     for (const { call } of await handlers(file)) {
       const response = await call();
       expect(response.status).toBe(200);
@@ -90,7 +92,7 @@ describe("trasy API admina", () => {
   });
 
   it.each(routes)("%s: nieznane wydarzenie to JSON 404", async (file) => {
-    state.env = { ADMIN_DEV_BYPASS: "1" };
+    state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     for (const id of [crypto.randomUUID(), "nie-uuid"]) {
       for (const { call } of await handlers(file, id)) {
         const response = await call();
@@ -103,7 +105,7 @@ describe("trasy API admina", () => {
   });
 
   it.each(routes)("%s: usuwane wydarzenie to 404", async (file) => {
-    state.env = { ADMIN_DEV_BYPASS: "1" };
+    state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     const { id } = await seedEvent(ctx.db, { deletingAt: 1 });
     for (const { call } of await handlers(file, id)) {
       expect((await call()).status).toBe(404);
@@ -111,7 +113,7 @@ describe("trasy API admina", () => {
   });
 
   it("odrzuca złe parametry i ustawia typ pliku z wpisami", async () => {
-    state.env = { ADMIN_DEV_BYPASS: "1" };
+    state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     const [files] = await handlers(
       "events/[id]/export/files/route.ts",
       eventId,

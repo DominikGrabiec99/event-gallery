@@ -50,7 +50,7 @@ const unlock = (
   password = PASSWORD,
   ip = "203.0.113.1",
   now = NOW,
-) => unlockEvent(ctx.db, token, { password, ip }, now);
+) => unlockEvent(ctx.db, token, { password, ip, hashSecret: "sekret" }, now);
 const access = (token: string, cookies: Record<string, string> = {}) =>
   resolveGuestAccess(ctx.db, token, (name) => cookies[name], NOW);
 

@@ -1,3 +1,4 @@
+import { BucketStorage, keyToPath } from "./bucket";
 import type {
   DownloadOptions,
   StorageAdapter,
@@ -8,20 +9,20 @@ import type {
 
 const DEV_STORAGE_BASE_PATH = "/api/dev-storage";
 
-/** Zamienia klucz na ścieżkę URL, kodując każdy segment osobno. */
-function keyToPath(key: string): string {
-  return key.split("/").map(encodeURIComponent).join("/");
-}
-
 /**
  * Storage dla developmentu i testów: pliki trafiają do lokalnego (emulowanego)
  * bindingu R2 przez endpointy /api/dev-storage/*.
  */
-export class LocalStorageAdapter implements StorageAdapter {
+export class LocalStorageAdapter
+  extends BucketStorage
+  implements StorageAdapter
+{
   constructor(
-    private readonly bucket: StorageBucket,
+    bucket: StorageBucket,
     private readonly basePath: string = DEV_STORAGE_BASE_PATH,
-  ) {}
+  ) {
+    super(bucket);
+  }
 
   async createUploadTarget(
     key: string,
@@ -41,30 +42,5 @@ export class LocalStorageAdapter implements StorageAdapter {
     return opts?.filename
       ? `${url}?download=${encodeURIComponent(opts.filename)}`
       : url;
-  }
-
-  async head(key: string): Promise<{ sizeBytes: number } | null> {
-    const object = await this.bucket.head(key);
-    return object ? { sizeBytes: object.size } : null;
-  }
-
-  async delete(keys: string[]): Promise<void> {
-    if (keys.length > 0) {
-      await this.bucket.delete(keys);
-    }
-  }
-
-  async listKeys(prefix: string, limit: number): Promise<string[]> {
-    if (!prefix) throw new Error("listKeys: pusty prefiks");
-    const { objects, truncated } = await this.bucket.list({ prefix, limit });
-    const keys = objects.map((object) => object.key);
-    // Wynik służy do usuwania: ani cudzy klucz, ani „pusto” na niby.
-    if (
-      keys.some((key) => !key.startsWith(prefix)) ||
-      (truncated && keys.length === 0)
-    ) {
-      throw new Error("listKeys: niespójna odpowiedź storage");
-    }
-    return keys;
   }
 }

@@ -1,11 +1,11 @@
 import { FileSizeError } from "@/features/download/fetch-file";
 import { createUniqueNamer } from "@/features/download/filename";
+import type { LinkSource } from "@/features/download/links";
 import { writeZip } from "@/features/download/zip";
 import { isRetryableStatus } from "@/lib/async/retry";
 import type { DownloadFile } from "@/lib/validation/download";
 import type { ExportDownloadFile, LostFile } from "@/lib/validation/export";
 import type { WishesText } from "./api-client";
-import type { createLinkSource } from "./links";
 import { WISHES_FILE } from "./paths";
 
 const WISHES_ID = "wishes-text";
@@ -61,7 +61,7 @@ export async function downloadPack({
   onBytes,
 }: {
   ids: readonly string[];
-  links: ReturnType<typeof createLinkSource>;
+  links: LinkSource<ExportDownloadFile>;
   wishesText?: () => Promise<WishesText>;
   name: string;
   target: FileSystemFileHandle | null;

@@ -22,11 +22,6 @@ import {
 } from "@/lib/validation/moderation";
 import type { WishItem } from "@/lib/validation/wishes";
 
-export type ModerationPage<T extends GalleryItem | WishItem> = FeedPage<T> & {
-  /** Kiedy wydano linki do plików. */
-  issuedAt: number;
-};
-
 type Query = { status: ModerationStatus; cursor?: FeedCursor };
 
 /** Organizator zawsze widzi autora. */
@@ -57,7 +52,7 @@ export async function listModerationMedia(
   storage: StorageAdapter,
   event: EventRecord,
   { status, cursor }: Query,
-): Promise<ModerationPage<GalleryItem>> {
+): Promise<FeedPage<GalleryItem>> {
   const where = and(
     eq(media.eventId, event.id),
     isNull(media.wishId),
@@ -70,13 +65,12 @@ export async function listModerationMedia(
     .where(where)
     .orderBy(...feedOrder(media))
     .limit(shown + FEED_FETCH_LIMIT);
-  const page = await toFeedPage(
+  return toFeedPage(
     records,
     (record) => toGalleryItem(record, ADMIN_VIEW, storage, undefined),
     event.contentRevision,
     shown + FEED_PAGE_SIZE,
   );
-  return { ...page, issuedAt: Date.now() };
 }
 
 export async function listModerationWishes(
@@ -84,7 +78,7 @@ export async function listModerationWishes(
   storage: StorageAdapter,
   event: EventRecord,
   { status, cursor }: Query,
-): Promise<ModerationPage<WishItem>> {
+): Promise<FeedPage<WishItem>> {
   const where = and(eq(wishes.eventId, event.id), eq(wishes.status, status))!;
   const shown = await countBeforeCursor(db, wishes, where, cursor);
   const records = await db
@@ -98,7 +92,7 @@ export async function listModerationWishes(
     records.map((record) => record.id),
     [...MODERATION_STATUSES],
   );
-  const page = await toFeedPage(
+  return toFeedPage(
     records,
     (wish) =>
       toWishItem(
@@ -111,5 +105,4 @@ export async function listModerationWishes(
     event.contentRevision,
     shown + FEED_PAGE_SIZE,
   );
-  return { ...page, issuedAt: Date.now() };
 }

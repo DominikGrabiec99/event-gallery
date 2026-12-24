@@ -32,6 +32,7 @@ npm run lint           # eslint
 npm run typecheck      # tsc --noEmit
 npm run test           # vitest
 npm run test:e2e       # playwright
+npm run test:e2e:r2    # e2e na atrapie R2 (najpierw npx opennextjs-cloudflare build)
 npm run db:generate    # drizzle-kit generate
 npm run db:migrate:local
 npm run cf-typegen     # po zmianie wrangler.jsonc: regeneruje cloudflare-env.d.ts
@@ -50,8 +51,9 @@ Zadanie jest skończone dopiero, gdy `npm run check` przechodzi bez błędów.
   - `LocalStorageAdapter` (dev/test): upload i download przez lokalne endpointy `/api/dev-storage/*` zapisujące do lokalnego bindingu R2,
   - `R2PresignedStorageAdapter` (prod): presigned PUT/GET do R2.
     Wybór adaptera po zmiennej `STORAGE_DRIVER` (`local` | `r2`). Żaden inny kod nie importuje R2 ani presignu bezpośrednio.
-- Endpointy `/api/dev-storage/*` istnieją tylko gdy `STORAGE_DRIVER=local`.
-- Admin lokalnie bez Cloudflare Access (`ADMIN_DEV_BYPASS=1`).
+- Zmienne środowiska czytaj tylko przez `src/lib/cloudflare/config.ts`. Brak albo literówka zamyka dostęp, nigdy nie włącza trybu lokalnego. `APP_ENV=local` i `STORAGE_DRIVER=local` występują wyłącznie w `.dev.vars` (wzór: `.dev.vars.example`), nigdy w `wrangler.jsonc`.
+- Endpointy `/api/dev-storage/*` działają tylko przy `APP_ENV=local`, `STORAGE_DRIVER=local` i lokalnym adresie.
+- Admin lokalnie bez Cloudflare Access (`ADMIN_DEV_BYPASS=1`, tylko przy `APP_ENV=local` i lokalnym adresie); w produkcji `requireAdmin()` sprawdza podpis tokenu Access.
 - Podpięcie prawdziwego Cloudflare to ostatnia faza planu (Faza 8).
 
 ## Struktura
@@ -91,8 +93,8 @@ src/
     admin/                   # moderacja, statystyki, koszt; Server Actions panelu (components/: widoki)
   lib/
     db/                      # schema.ts, client.ts, queries/ (współdzielone zapytania; content.ts: usuwanie treści i podbijanie content_revision)
-    storage/                 # StorageAdapter, LocalStorageAdapter, (Faza 8: R2), klucze obiektów
-    cloudflare/              # getEnv() — jedyny dostęp do bindingów
+    storage/                 # StorageAdapter, LocalStorageAdapter, R2PresignedStorageAdapter, factory (wybór), klucze obiektów
+    cloudflare/              # getEnv() — jedyny dostęp do bindingów; config.ts — jedyna interpretacja zmiennych środowiska
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
@@ -125,6 +127,7 @@ tests/
 - Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
 - Każda zmiana, przez którą treść znika lub zmienia się u gości (ukrycie, usunięcie, edycja), podbija `events.content_revision` w tym samym `db.batch`; inaczej otwarte galerie jej nie zauważą.
 - Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent` (jedyny wyjątek: `privacy`, przez `withEventNotice`, bez kontaktu i treści przed hasłem), nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
+- Podpisane linki do plików wygasają: ich wiek licz z `issuedAt` serwera, a po błędzie pobierz świeże (galeria: odświeżenie listy, pobieranie i eksport: `createLinkSource`).
 - Limity dodawania i pobierania (domyślne, zakresy) mają jedno źródło: `src/lib/validation/limits.ts`; wartości wydarzenia czytaj z `event.limits`, nie wpisuj ich na sztywno.
 - Nie wołaj `router.refresh()` w tle, gdy gość może mieć niewysłane pliki: na zerwanym łączu przeładowuje stronę i kasuje kolejkę. Dane pobieraj przez `apiFetch`.
 - Pola na stronach gościa działają przed wczytaniem skryptów (słabe Wi-Fi): kontrolowane pole i wybór pliku przejmują wczesną wartość przez `useEarlyInput`, a przycisk wysłania jest nieaktywny do hydratacji.

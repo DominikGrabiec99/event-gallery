@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { AttachmentViewer } from "@/features/wishes/components/attachment-viewer";
 import { WishCard } from "@/features/wishes/components/wish-card";
 import { keepWishUrls } from "@/features/wishes/keep-urls";
 import { useViewedAttachment } from "@/features/wishes/use-viewed-attachment";
 import { useStableUrls } from "@/lib/hooks/use-stable-urls";
+import type { FeedPage } from "@/lib/validation/feed";
 import type {
   ModerationAction,
   ModerationStatus,
@@ -13,7 +15,6 @@ import type { WishItem } from "@/lib/validation/wishes";
 import { moderateWishAction } from "../actions";
 import { callAction } from "../call-action";
 import { DONE_LABELS, moderationPath } from "../labels";
-import type { ModerationPage } from "../moderation-list";
 import { useModeration } from "../use-moderation";
 import { ModerationBody } from "./moderation-body";
 import { ModerationButtons } from "./moderation-buttons";
@@ -25,8 +26,9 @@ export function WishModeration({
 }: {
   eventId: string;
   status: ModerationStatus;
-  page: ModerationPage<WishItem>;
+  page: FeedPage<WishItem>;
 }) {
+  const router = useRouter();
   const items = useStableUrls(page, keepWishUrls);
   const attachment = useViewedAttachment(items);
   const moderation = useModeration(attachment.viewed !== null);
@@ -80,6 +82,7 @@ export function WishModeration({
         <AttachmentViewer
           attachment={attachment.viewed}
           onClose={attachment.close}
+          onRetry={() => router.refresh()}
         />
       )}
     </div>

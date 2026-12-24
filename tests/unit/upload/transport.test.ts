@@ -43,6 +43,8 @@ let online = true;
 /** Numer żywej karty: żądania z poprzednich zostają bez odpowiedzi. */
 let generation = 0;
 let calls: Step[] = [];
+/** Storage odmówi następnego PUT oryginału (wygasły presigned URL). */
+let expiredPut = false;
 const stops: (() => void)[] = [];
 
 beforeEach(async () => {
@@ -50,6 +52,7 @@ beforeEach(async () => {
   death = null;
   online = true;
   calls = [];
+  expiredPut = false;
   vi.stubGlobal("fetch", fakeFetch);
   vi.stubGlobal("XMLHttpRequest", FakeRequest);
 });
@@ -100,6 +103,11 @@ class FakeRequest {
   send(body: Blob) {
     const step = this.url.includes("/thumbs/") ? "thumb" : "original";
     void network(step, async () => {
+      if (expiredPut && step === "original") {
+        expiredPut = false;
+        this.status = 403;
+        return;
+      }
       const key = this.url.replace("/api/dev-storage/", "");
       await bucket.put(key, await body.arrayBuffer());
       this.status = 200;
@@ -213,6 +221,26 @@ describe("karta ginie w trakcie wysyłki", () => {
     await reload(memory);
     await expectOneVisible(memory);
   });
+});
+
+it("po wygaśnięciu adresu PUT bierze świeży, bez duplikatu", async () => {
+  const memory = createMemoryUploadStore();
+  expiredPut = true;
+  const tab = openTab(memory);
+  add(tab);
+  await vi.waitFor(() => expect(tab.status()).toBe("done"));
+  await expectOneVisible(memory);
+  expect(calls).toEqual([
+    "register",
+    "thumb",
+    "original",
+    // Plik nie dotarł, więc potwierdzenie odsyła do nowej rejestracji.
+    "complete",
+    "register",
+    "thumb",
+    "original",
+    "complete",
+  ]);
 });
 
 describe("plik zniknął z galerii", () => {

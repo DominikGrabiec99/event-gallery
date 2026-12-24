@@ -20,6 +20,9 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db/client", () => ({ getDb: () => state.db }));
 vi.mock("@/lib/storage", () => ({ getStorage: () => state.storage }));
+vi.mock("@/lib/cloudflare/env", () => ({
+  getEnv: () => ({ APP_ENV: "local" }),
+}));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>

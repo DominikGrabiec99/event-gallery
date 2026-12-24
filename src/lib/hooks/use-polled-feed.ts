@@ -40,7 +40,7 @@ export function usePolledFeed<T extends FeedItemBase>(
 ) {
   const router = useRouter();
   const [state, setState] = useState<FeedState<T>>(() => ({
-    ...createFeedData(initialPage, Date.now()),
+    ...createFeedData(initialPage),
     status: initialPage ? "ready" : "loading",
     loadingMore: false,
     error: null,
@@ -112,7 +112,7 @@ export function usePolledFeed<T extends FeedItemBase>(
           const page = await fetchPage({});
           commit((current) => ({
             ...current,
-            ...replaceFeed(current, page, keepUrls, Date.now()),
+            ...replaceFeed(current, page, keepUrls),
             status: "ready",
           }));
         } catch (error) {
@@ -143,7 +143,7 @@ export function usePolledFeed<T extends FeedItemBase>(
           const page = await fetchPage({ cursor: nextCursor });
           commit((current) => ({
             ...current,
-            ...mergeFeed(current, page.items, keepUrls, Date.now()),
+            ...mergeFeed(current, page, keepUrls),
             nextCursor: page.nextCursor,
             loadingMore: false,
           }));
@@ -165,12 +165,7 @@ export function usePolledFeed<T extends FeedItemBase>(
       enqueue("refresh", async () => {
         if (stateRef.current.status !== "ready") return;
         try {
-          const update = await syncFeed(
-            stateRef.current,
-            fetchPage,
-            keepUrls,
-            Date.now(),
-          );
+          const update = await syncFeed(stateRef.current, fetchPage, keepUrls);
           commit((current) => ({
             ...current,
             ...update(current),

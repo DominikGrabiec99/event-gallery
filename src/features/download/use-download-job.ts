@@ -10,7 +10,7 @@ import type { DownloadLimits } from "@/lib/validation/limits";
 import { downloadSequentially } from "./anchor";
 import { requestDownloadFiles } from "./api-client";
 import type { DownloadMode } from "./capabilities";
-import { fetchFile, readWholeFile } from "./fetch-file";
+import { fetchFile } from "./fetch-file";
 import { zipArchiveName } from "./filename";
 import {
   downloadJobReducer,
@@ -19,6 +19,7 @@ import {
   packIds,
   summarizeJob,
 } from "./job";
+import { createLinkSource, type LinkSource } from "./links";
 import { packLimits } from "./packs";
 import { createSharer } from "./share";
 import { pickSaveTarget, writeZip } from "./zip";
@@ -57,6 +58,8 @@ export function useDownloadJob({
   const prepared = useRef(new Map<string, File>());
   /** Aktualny tryb dla efektu pobierającego listę (bez ponownego uruchamiania). */
   const modeRef = useRef(mode);
+  /** Linki do plików; wygasające odnawia przed użyciem i po odmowie. */
+  const linksRef = useRef<LinkSource<DownloadFile>>(null);
   /** Limity paczek z ostatniej odpowiedzi serwera. */
   const limitsRef = useRef<DownloadLimits>(null);
   const [sharer] = useState(createSharer);
@@ -67,35 +70,55 @@ export function useDownloadJob({
 
   const request = useCallback(
     async (fileIds: string[]): Promise<DownloadResponse> => {
+      const issuedAt = Date.now();
       const result = await requestDownloadFiles(token, fileIds, getGuestId());
+      linksRef.current!.seed(result.files, issuedAt);
       limitsRef.current = result.limits;
       return result;
     },
     [token],
   );
 
+  /** Pliki, które zniknęły z galerii w trakcie pobierania. */
+  const dropGone = useCallback((gone: string[]) => {
+    if (gone.length) {
+      dispatch({ type: "refreshed", files: [], missingIds: gone });
+    }
+  }, []);
+
   const runAnchor = useCallback(
     async (files: DownloadFile[], abort: AbortSignal) => {
       dispatch({ type: "work" });
+      const gone: string[] = [];
       try {
         await downloadSequentially(files, {
           signal: abort,
+          resolveUrl: async (file) => {
+            const link = await linksRef.current!.resolve(file.id);
+            if (!link) gone.push(file.id);
+            return link?.url ?? null;
+          },
           onSaved: (id) =>
             dispatch({ type: "mark", ids: [id], state: "saved" }),
         });
         dispatch({ type: "advance" });
+        dropGone(gone);
       } catch (error) {
         // Przerwane przez gościa (zamknięcie okna) — nie ma czego pokazywać.
         if (abort.aborted || (error as Error).name === "AbortError") return;
         dispatch({ type: "fail", message: DOWNLOAD_FAILED, retryable: true });
       }
     },
-    [],
+    [dropGone],
   );
 
   useEffect(() => {
     const controller = new AbortController();
     abortRef.current = controller;
+    linksRef.current = createLinkSource({
+      ids,
+      request: (fileIds) => requestDownloadFiles(token, fileIds, getGuestId()),
+    });
     void (async () => {
       dispatch({ type: "request" });
       try {
@@ -121,7 +144,7 @@ export function useDownloadJob({
       }
     })();
     return () => controller.abort();
-  }, [ids, attempt, request, runAnchor]);
+  }, [token, ids, attempt, request, runAnchor]);
 
   /** Świeże linki przed ponowieniem; null, gdy się nie udało. */
   async function refresh(
@@ -152,12 +175,16 @@ export function useDownloadJob({
       ids: files.map((file) => file.id),
       state: "loading",
     });
+    const gone: string[] = [];
     await mapLimit(files, SHARE_CONCURRENCY, async (file) => {
       try {
-        const blob = await fetchFile(file.url, {
+        const blob = await linksRef.current!.download(file.id, {
           signal: abort,
-          read: (response) => readWholeFile(response, file.sizeBytes),
         });
+        if (!blob) {
+          gone.push(file.id);
+          return;
+        }
         prepared.current.set(
           file.id,
           new File([blob], file.filename, {
@@ -172,7 +199,9 @@ export function useDownloadJob({
         }
       }
     });
-    if (!abort.aborted) dispatch({ type: "pause" });
+    if (abort.aborted) return;
+    dropGone(gone);
+    dispatch({ type: "pause" });
   }
 
   async function retryPrepare() {
@@ -255,25 +284,36 @@ export function useDownloadJob({
       dispatch({ type: "progress", bytes: unreported });
       unreported = 0;
     };
+    const gone: string[] = [];
     try {
       const added = await writeZip({
         files,
         name,
         target,
         signal: abort,
-        open: (file) =>
-          fetchFile(file.url, {
-            signal: abort,
-            onBytes,
-            read: async (opened) => opened,
-          }),
+        open: async (file) => {
+          const response = await linksRef.current!.withLink(file.id, (link) =>
+            fetchFile(link.url, {
+              signal: abort,
+              onBytes,
+              read: async (opened) => opened,
+            }),
+          );
+          if (!response) gone.push(file.id);
+          return response;
+        },
         onFailed: (id) =>
           dispatch({ type: "mark", ids: [id], state: "failed" }),
       });
       dispatch({ type: "mark", ids: added, state: "saved" });
       dispatch({ type: "advance" });
+      dropGone(gone);
     } catch {
-      if (!abort.aborted) dispatch({ type: "pause", error: ZIP_FAILED });
+      if (abort.aborted) return;
+      dropGone(gone);
+      // Cała paczka zniknęła z galerii: to nie błąd ZIP.
+      const empty = gone.length === files.length;
+      dispatch({ type: "pause", error: empty ? undefined : ZIP_FAILED });
     }
   }
 

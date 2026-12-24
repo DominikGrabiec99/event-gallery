@@ -9,17 +9,17 @@ import { createFeedData, replaceFeed, type KeepUrls } from "./feed-state";
  * linki, a elementom zostawiamy dotychczasowe, dopóki są młode.
  */
 export function useStableUrls<T extends FeedItemBase>(
-  page: FeedPage<T> & { issuedAt: number },
+  page: FeedPage<T>,
   keepUrls: KeepUrls<T>,
 ): T[] {
   const [held, setHeld] = useState(() => ({
     page,
-    data: createFeedData(page, page.issuedAt),
+    data: createFeedData(page),
   }));
   if (held.page !== page) {
     setHeld({
       page,
-      data: replaceFeed(held.data, page, keepUrls, page.issuedAt),
+      data: replaceFeed(held.data, page, keepUrls),
     });
   }
   return held.data.items;

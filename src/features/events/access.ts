@@ -113,7 +113,11 @@ export type UnlockResult =
 export async function unlockEvent(
   db: Db,
   token: string,
-  { password, ip }: { password: string; ip: string },
+  {
+    password,
+    ip,
+    hashSecret,
+  }: { password: string; ip: string; hashSecret: string },
   now = Date.now(),
 ): Promise<UnlockResult> {
   const found = await findProtectedEvent(db, token);
@@ -124,7 +128,7 @@ export async function unlockEvent(
   const attempt = await reserveAttempt(
     db,
     event.id,
-    await hashNetwork(ip, event.id),
+    await hashNetwork(ip, event.id, hashSecret),
     now,
   );
   if (!attempt) return { status: "rate_limited" };

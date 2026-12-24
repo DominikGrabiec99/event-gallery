@@ -55,11 +55,14 @@ export async function toFeedPage<R, T extends FeedItemBase>(
   revision: number,
   pageSize = FEED_PAGE_SIZE,
 ): Promise<FeedPage<T>> {
+  // Przed podpisaniem: wiek linków liczymy z zapasem.
+  const issuedAt = Date.now();
   const items = await Promise.all(records.slice(0, pageSize).map(toItem));
   const last = items.at(-1);
   return {
     items,
     nextCursor: records.length > pageSize && last ? encodeCursor(last) : null,
     revision,
+    issuedAt,
   };
 }

@@ -15,7 +15,7 @@ const eslintConfig = defineConfig([
     // Plik generowany przez `npm run cf-typegen`.
     "cloudflare-env.d.ts",
     ".open-next/**",
-    ".wrangler/**",
+    "**/.wrangler/**",
   ]),
 ]);
 

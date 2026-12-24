@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   set: vi.fn(),
 }));
 vi.mock("@/lib/db/client", () => ({ getDb: () => state.db }));
+vi.mock("@/lib/cloudflare/env", () => ({
+  getEnv: () => ({ APP_ENV: "local" }),
+}));
 vi.mock("@/lib/http/origin", () => ({
   getAppOrigin: async () => state.origin,
 }));

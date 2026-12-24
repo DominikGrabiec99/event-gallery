@@ -33,6 +33,8 @@ export type FeedPage<T extends FeedItemBase> = {
   nextCursor: string | null;
   /** `events.content_revision` z chwili odczytu. */
   revision: number;
+  /** Kiedy (zegar serwera) wydano linki do plików tej strony. */
+  issuedAt: number;
 };
 
 export function encodeCursor(item: FeedItemBase): string {

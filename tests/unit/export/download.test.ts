@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeZip } from "@/features/download/zip";
 import { fetchWishesText, type WishesText } from "@/features/export/api-client";
-import { createLinkSource } from "@/features/export/links";
+import { createLinkSource } from "@/features/download/links";
 import { DamagedPackError, downloadPack } from "@/features/export/run-pack";
 import { ApiClientError } from "@/lib/api/client";
+import type { ExportDownloadFile } from "@/lib/validation/export";
 import { downloadFile } from "../../helpers/download";
 import { listZipEntries, readZipEntry } from "../../helpers/zip";
 
@@ -36,7 +37,7 @@ const names = async () =>
 const exportFile = (
   id: string,
   overrides?: Parameters<typeof downloadFile>[1],
-) => ({
+): ExportDownloadFile => ({
   ...downloadFile(id, overrides),
   author: "Ola",
 });

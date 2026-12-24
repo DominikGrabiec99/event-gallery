@@ -1,6 +1,12 @@
 import { apiError } from "@/lib/api/errors";
 import { LIMITS, MB } from "@/lib/validation/limits";
 import { storageKeySchema } from "@/lib/validation/storage";
+import {
+  attachmentHeader,
+  DEFAULT_CONTENT_TYPE,
+  FILE_CACHE_CONTROL,
+  isSafeInlineType,
+} from "./content-headers";
 import type { StorageBucket } from "./types";
 
 /**
@@ -10,15 +16,6 @@ import type { StorageBucket } from "./types";
 const DEV_MAX_UPLOAD_BYTES = LIMITS.videoMb.max * MB;
 /** Większe pliki zapisujemy w częściach (R2 wymaga co najmniej 5 MB na część). */
 const DEV_PART_BYTES = 50 * MB;
-const DEFAULT_CONTENT_TYPE = "application/octet-stream";
-
-/** Inline wyświetlamy tylko zdjęcia i filmy (bez SVG); resztę wymuszamy jako pobranie. */
-function isSafeInlineType(contentType: string): boolean {
-  return (
-    (contentType.startsWith("image/") || contentType.startsWith("video/")) &&
-    !contentType.startsWith("image/svg")
-  );
-}
 
 type KeyHandler = (
   bucket: StorageBucket,
@@ -81,12 +78,6 @@ async function store(
   }
 }
 
-/** Content-Disposition z bezpieczną nazwą ASCII i pełną nazwą UTF-8 (RFC 6266). */
-function attachmentHeader(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
-}
-
 export const handleDevStoragePut = devStorageHandler(
   async (bucket, key, request) => {
     const declaredLength = Number(request.headers.get("content-length") ?? 0);
@@ -119,7 +110,7 @@ export const handleDevStorageGet = devStorageHandler(
     const headers = new Headers({
       "content-type": contentType,
       "content-length": String(object.size),
-      "cache-control": "private, max-age=3600",
+      "cache-control": FILE_CACHE_CONTROL,
       "x-content-type-options": "nosniff",
     });
     const filename =

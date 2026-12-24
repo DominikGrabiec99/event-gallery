@@ -176,6 +176,7 @@ export function WishesScreen({
         <AttachmentViewer
           attachment={attachment.viewed}
           onClose={attachment.close}
+          onRetry={refresh}
         />
       )}
     </>
