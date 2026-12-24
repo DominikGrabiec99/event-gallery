@@ -10,12 +10,33 @@ import {
 } from "@/lib/storage/keys";
 
 describe("hashNetwork", () => {
-  it("daje stały skrót SHA-256 bez ujawniania IP, różny dla wydarzeń", async () => {
-    const a = await hashNetwork("203.0.113.7", "event-1");
+  const hash = (ip: string, eventId = "event-1", secret = "sekret") =>
+    hashNetwork(ip, eventId, secret);
+
+  it("daje stały skrót HMAC bez ujawniania IP, różny dla wydarzeń i sekretów", async () => {
+    const a = await hash("203.0.113.7");
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(a).not.toContain("203");
-    expect(await hashNetwork("203.0.113.7", "event-1")).toBe(a);
-    expect(await hashNetwork("203.0.113.7", "event-2")).not.toBe(a);
+    expect(await hash("203.0.113.7")).toBe(a);
+    expect(await hash("203.0.113.7", "event-2")).not.toBe(a);
+    expect(await hash("203.0.113.7", "event-1", "inny")).not.toBe(a);
+    expect(await hash("203.0.113.8")).not.toBe(a);
+  });
+
+  it("skraca IPv6 do /64", async () => {
+    const a = await hash("2001:db8:1:2:aaaa:bbbb:cccc:dddd");
+    expect(await hash("2001:0DB8:0001:0002::1")).toBe(a);
+    expect(await hash("2001:db8:1:2::")).toBe(a);
+    expect(await hash("2001:db8:1:3::1")).not.toBe(a);
+    expect(await hash("2001:db8::1")).toBe(await hash("2001:db8:0:0:9::"));
+  });
+
+  it("IPv4 w zapisie IPv6 to ten sam adres, nie wspólna sieć", async () => {
+    expect(await hash("::ffff:203.0.113.7")).toBe(await hash("203.0.113.7"));
+    expect(await hash("::ffff:cb00:7107")).toBe(await hash("203.0.113.7"));
+    expect(await hash("::ffff:203.0.113.8")).not.toBe(
+      await hash("::ffff:203.0.113.7"),
+    );
   });
 });
 

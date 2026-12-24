@@ -5,14 +5,19 @@ import {
   handleDevStoragePut,
 } from "@/lib/storage/dev-storage-handlers";
 
-// Lokalny zamiennik presigned URL-i. Gdy STORAGE_DRIVER != "local", zwraca 404.
+// Lokalny zamiennik presigned URL-i. Poza APP_ENV=local, przy STORAGE_DRIVER=r2
+// i pod publicznym adresem zwraca 404.
 
 export async function PUT(
   request: NextRequest,
   ctx: RouteContext<"/api/dev-storage/[...key]">,
 ) {
   const { key } = await ctx.params;
-  return handleDevStoragePut(getLocalBucket(), key, request);
+  return handleDevStoragePut(
+    getLocalBucket(request.headers.get("host")),
+    key,
+    request,
+  );
 }
 
 export async function GET(
@@ -20,5 +25,9 @@ export async function GET(
   ctx: RouteContext<"/api/dev-storage/[...key]">,
 ) {
   const { key } = await ctx.params;
-  return handleDevStorageGet(getLocalBucket(), key, request);
+  return handleDevStorageGet(
+    getLocalBucket(request.headers.get("host")),
+    key,
+    request,
+  );
 }

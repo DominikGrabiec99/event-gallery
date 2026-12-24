@@ -7,9 +7,11 @@ import type { GalleryItem } from "@/lib/validation/gallery";
 export function AttachmentViewer({
   attachment,
   onClose,
+  onRetry,
 }: {
   attachment: GalleryItem;
   onClose: () => void;
+  onRetry: () => void | Promise<void>;
 }) {
   return (
     <MediaViewer
@@ -18,6 +20,7 @@ export function AttachmentViewer({
       hasMore={false}
       onNavigate={() => {}}
       onClose={onClose}
+      onRetry={onRetry}
     />
   );
 }

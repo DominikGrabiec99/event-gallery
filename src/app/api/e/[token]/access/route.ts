@@ -6,6 +6,8 @@ import { ACCESS_MAX_AGE_S } from "@/features/events/password";
 import { apiError } from "@/lib/api/errors";
 import { clientIp } from "@/lib/api/network";
 import { parseJsonBody } from "@/lib/api/request";
+import { readUploaderHashSecret } from "@/lib/cloudflare/config";
+import { getEnv } from "@/lib/cloudflare/env";
 import { getDb } from "@/lib/db/client";
 import { getAppOrigin } from "@/lib/http/origin";
 import { accessRequestSchema } from "@/lib/validation/password";
@@ -19,6 +21,7 @@ async function grantAccess(request: NextRequest, token: string) {
   const result = await unlockEvent(getDb(), validToken, {
     password: input.password,
     ip: clientIp(request),
+    hashSecret: readUploaderHashSecret(getEnv()),
   });
   switch (result.status) {
     case "missing":

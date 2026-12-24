@@ -1,0 +1,35 @@
+// Tylko testy e2e: aplikacja z STORAGE_DRIVER=r2 i atrapą R2 (worker.ts).
+// Bindingi jak w głównym wrangler.jsonc, dane w tym samym .wrangler/state.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "event-gallery-fake-r2",
+  "main": "worker.ts",
+  "alias": { "app-worker": "../../.open-next/worker.js" },
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": "../../.open-next/assets", "binding": "ASSETS" },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "event-gallery-fake-r2",
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "event-gallery",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "event-gallery-media" }],
+  "vars": {
+    "APP_ENV": "local",
+    "STORAGE_DRIVER": "r2",
+    "R2_S3_ENDPOINT": "http://127.0.0.1:3000",
+    "R2_BUCKET_NAME": "event-gallery-media",
+    // Atrapa: te „sekrety” niczego nie chronią.
+    "R2_ACCESS_KEY_ID": "fake-access-key",
+    "R2_SECRET_ACCESS_KEY": "fake-secret-key",
+    "ADMIN_DEV_BYPASS": "1",
+  },
+}

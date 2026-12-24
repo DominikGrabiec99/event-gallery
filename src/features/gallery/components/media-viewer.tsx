@@ -29,6 +29,8 @@ type MediaViewerProps = {
   onClose(): void;
   /** Brak = bez przycisku „Usuń” (np. załącznik wpisu usuwa się razem z wpisem). */
   onDelete?(mediaId: string): Promise<void>;
+  /** Odświeża listę przed ponownym wczytaniem pliku (link mógł wygasnąć). */
+  onRetry?(): void | Promise<void>;
   /** Przyciski pod plikiem: pobieranie u gościa, moderacja w panelu. */
   renderActions?(item: GalleryItem): React.ReactNode;
   /** Np. „Ten plik nie jest już dostępny” po przejściu do sąsiada. */
@@ -46,6 +48,7 @@ export function MediaViewer({
   onNavigate,
   onClose,
   onDelete,
+  onRetry,
   renderActions,
   notice,
 }: MediaViewerProps) {
@@ -122,7 +125,7 @@ export function MediaViewer({
             if (Math.abs(delta) >= SWIPE_MIN_PX) go(delta < 0 ? 1 : -1);
           }}
         >
-          <ViewerMedia key={item.id} item={item} />
+          <ViewerMedia key={item.id} item={item} onRetry={onRetry} />
           <Button
             variant="ghost"
             size="icon"
@@ -196,8 +199,10 @@ export function ViewerMedia({
   item,
   className,
   openFileLink = false,
+  onRetry,
 }: {
   item: GalleryItem;
+  onRetry?: MediaViewerProps["onRetry"];
   /**
    * Przy błędzie nie zgaduje, że to internet (przeglądarka może nie znać
    * formatu), i daje link do samego pliku.
@@ -206,10 +211,23 @@ export function ViewerMedia({
   /** Rozmiar pliku w ramce (domyślnie: nie większy niż ona). */
   className?: string;
 }) {
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  // Wynik dotyczy konkretnego adresu: nowy link zaczyna wczytywanie od nowa.
+  const [result, setResult] = useState<{
+    url: string;
+    state: "ready" | "error";
+  } | null>(null);
+  const state = result?.url === item.url ? result.state : "loading";
   const [attempt, setAttempt] = useState(0);
-  const onReady = () => setState("ready");
-  const onError = () => setState("error");
+  const [retrying, setRetrying] = useState(false);
+  const onReady = () => setResult({ url: item.url, state: "ready" });
+  const onError = () => setResult({ url: item.url, state: "error" });
+  async function retry() {
+    setRetrying(true);
+    await onRetry?.();
+    setRetrying(false);
+    setResult(null);
+    setAttempt((value) => value + 1);
+  }
 
   if (state === "error") {
     return (
@@ -225,12 +243,10 @@ export function ViewerMedia({
         </p>
         <Button
           variant="inverse"
-          onClick={() => {
-            setState("loading");
-            setAttempt((value) => value + 1);
-          }}
+          disabled={retrying}
+          onClick={() => void retry()}
         >
-          Spróbuj ponownie
+          {retrying ? "Ponawianie…" : "Spróbuj ponownie"}
         </Button>
         {openFileLink && (
           <Button asChild variant="inverse">

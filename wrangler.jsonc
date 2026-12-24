@@ -29,8 +29,4 @@
       "bucket_name": "event-gallery-media",
     },
   ],
-  "vars": {
-    // Faza 8: zmienić na "r2" po dodaniu R2PresignedStorageAdapter.
-    "STORAGE_DRIVER": "local",
-  },
 }

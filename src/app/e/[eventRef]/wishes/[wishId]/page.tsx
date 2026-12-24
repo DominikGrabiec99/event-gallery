@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { GuestPage } from "@/features/events/components/guest-page";
 import { withOpenEvent } from "@/features/events/components/open-event";
-import { WishCard } from "@/features/wishes/components/wish-card";
+import { SingleWish } from "@/features/wishes/components/single-wish";
 import { getVisibleWish } from "@/features/wishes/server";
 import { getDb } from "@/lib/db/client";
 import { formatDateTime } from "@/lib/format/date";
@@ -29,7 +29,11 @@ export default function GuestWishPage({
           </p>
           <h1 className="font-display text-4xl">Życzenia</h1>
         </header>
-        <WishCard wish={wish} timeLabel={formatDateTime(wish.addedAt)} />
+        <SingleWish
+          token={event.token}
+          initialWish={wish}
+          timeLabel={formatDateTime(wish.addedAt)}
+        />
         <Button asChild variant="outline" size="lg">
           <Link href={`/e/${eventRef}/wishes`}>Zobacz całą księgę</Link>
         </Button>

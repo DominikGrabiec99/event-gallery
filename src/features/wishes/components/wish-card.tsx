@@ -54,7 +54,13 @@ function AttachmentThumb({
 }
 
 /** Załącznik od razu do obejrzenia (strona pojedynczego wpisu). */
-function AttachmentStage({ attachment }: { attachment: GalleryItem }) {
+function AttachmentStage({
+  attachment,
+  onRetry,
+}: {
+  attachment: GalleryItem;
+  onRetry?: () => Promise<void>;
+}) {
   const { width, height, thumbUrl } = attachment;
   // Odtwarzacz dopiero po hydratacji: zdarzeń wczytania i błędu sprzed niej
   // React nie zobaczy i zostałoby wieczne „Wczytywanie”.
@@ -70,6 +76,7 @@ function AttachmentStage({ attachment }: { attachment: GalleryItem }) {
           item={attachment}
           className="size-full object-contain"
           openFileLink
+          onRetry={onRetry}
         />
       ) : thumbUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- miniatura z presigned URL storage
@@ -84,6 +91,7 @@ function AttachmentStage({ attachment }: { attachment: GalleryItem }) {
 export function WishCard({
   wish,
   onOpenAttachment,
+  onRetryAttachment,
   children,
   className,
   timeLabel,
@@ -93,6 +101,8 @@ export function WishCard({
   timeLabel?: string;
   /** Brak = zdjęcie albo odtwarzacz od razu w karcie, zamiast miniatury. */
   onOpenAttachment?: (attachment: GalleryItem) => void;
+  /** Świeży link przed ponownym wczytaniem załącznika w karcie. */
+  onRetryAttachment?: () => Promise<void>;
   /** Akcje pod wpisem: edycja autora albo moderacja. */
   children?: React.ReactNode;
   className?: string;
@@ -120,7 +130,10 @@ export function WishCard({
             onOpen={() => onOpenAttachment(wish.attachment!)}
           />
         ) : (
-          <AttachmentStage attachment={wish.attachment} />
+          <AttachmentStage
+            attachment={wish.attachment}
+            onRetry={onRetryAttachment}
+          />
         ))}
       {wish.status === "pending" && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

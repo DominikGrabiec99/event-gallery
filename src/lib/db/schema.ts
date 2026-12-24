@@ -88,7 +88,7 @@ export const passwordAttempts = sqliteTable(
     eventId: text("event_id")
       .notNull()
       .references(() => events.id, { onDelete: "cascade" }),
-    /** SHA-256(IP + id wydarzenia) — bez przechowywania adresu IP. */
+    /** HMAC-SHA256(sieć + id wydarzenia), `hashNetwork` — bez adresu IP. */
     networkHash: text("network_hash").notNull(),
     createdAt: integer("created_at").notNull().default(nowMs),
   },
@@ -165,7 +165,7 @@ export const media = sqliteTable(
     /** Losowy identyfikator gościa z localStorage (bez logowania). */
     guestId: text("guest_id").notNull(),
     guestName: text("guest_name"),
-    /** SHA-256(IP + id wydarzenia) — tylko do limitu wysyłek, bez przechowywania IP. */
+    /** HMAC-SHA256(sieć + id wydarzenia) — tylko do limitu wysyłek, bez IP. */
     uploaderHash: text("uploader_hash").notNull(),
     createdAt: integer("created_at").notNull().default(nowMs),
     /**

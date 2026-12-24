@@ -10,15 +10,20 @@ export async function downloadSequentially(
   options: {
     signal: AbortSignal;
     onSaved(id: string): void;
+    /** Aktualny link pliku; null = pliku już nie ma. */
+    resolveUrl?(file: DownloadFile): Promise<string | null>;
     trigger?: typeof triggerDownload;
     wait?: typeof sleep;
   },
 ): Promise<void> {
   const { signal, onSaved, trigger = triggerDownload, wait = sleep } = options;
+  const { resolveUrl = async (file: DownloadFile) => file.url } = options;
   for (const [index, file] of files.entries()) {
     if (index > 0) await wait(DELAY_MS, signal);
+    const url = await resolveUrl(file);
     signal.throwIfAborted();
-    trigger(file.url, file.filename);
+    if (!url) continue;
+    trigger(url, file.filename);
     onSaved(file.id);
   }
 }

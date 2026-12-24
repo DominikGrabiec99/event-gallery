@@ -3,6 +3,7 @@ import {
   createFeedData,
   keepMediaUrls,
   mergeFeed,
+  replaceFeed,
   syncFeed,
   type FeedFetcher,
 } from "@/lib/hooks/feed-state";
@@ -29,7 +30,12 @@ const item = (n: number, url = `u${n}`): Item => ({
 
 /** Serwer z listą od najnowszych, stronami po 2. */
 function server(initial: number[], revision = 1, pageSize = PAGE) {
-  const state = { items: initial.map((n) => item(n, `new${n}`)), revision };
+  const state = {
+    items: initial.map((n) => item(n, `new${n}`)),
+    revision,
+    /** Zegar serwera: `issuedAt` kolejnych odpowiedzi. */
+    now: 0,
+  };
   const fetchPage = vi.fn<FeedFetcher<Item>>(async ({ cursor, since }) => {
     let list = [...state.items].sort(
       (a, b) => b.publishedAt - a.publishedAt || (a.id > b.id ? -1 : 1),
@@ -50,39 +56,44 @@ function server(initial: number[], revision = 1, pageSize = PAGE) {
       items,
       nextCursor: list.length > pageSize ? encodeCursor(items.at(-1)!) : null,
       revision: state.revision,
+      issuedAt: state.now,
     };
   });
   return { state, fetchPage };
 }
 
-function loaded(numbers: number[], now = 0) {
-  return createFeedData<Item>(
-    {
-      items: numbers.map((n) => item(n)),
-      nextCursor: null,
-      revision: 1,
-    } satisfies FeedPage<Item>,
-    now,
+const page = (items: Item[], issuedAt = 0): FeedPage<Item> => ({
+  items,
+  nextCursor: null,
+  revision: 1,
+  issuedAt,
+});
+
+const loaded = (numbers: number[], issuedAt = 0) =>
+  createFeedData(
+    page(
+      numbers.map((n) => item(n)),
+      issuedAt,
+    ),
   );
-}
 
 const ids = (data: { items: Item[] }) => data.items.map((entry) => entry.id);
 
 async function sync(
   data: ReturnType<typeof loaded>,
   fetchPage: FeedFetcher<Item>,
-  now = 0,
 ) {
-  return (await syncFeed(data, fetchPage, keepMediaUrls, now))(data);
+  return (await syncFeed(data, fetchPage, keepMediaUrls))(data);
 }
 
 describe("mergeFeed", () => {
   it("podmienia znany element nowszą wersją, zostawiając linki", () => {
     const merged = mergeFeed(
       loaded([2, 1]),
-      [{ ...item(1, "fresh"), label: "zatwierdzony", publishedAt: 30_000 }],
+      page([
+        { ...item(1, "fresh"), label: "zatwierdzony", publishedAt: 30_000 },
+      ]),
       keepMediaUrls,
-      0,
     );
     expect(ids(merged)).toEqual(["i1", "i2"]);
     expect(merged.items[0]).toMatchObject({
@@ -160,10 +171,7 @@ describe("syncFeed", () => {
     const all = [...state.items].sort(
       (a, b) => b.publishedAt - a.publishedAt || (a.id > b.id ? -1 : 1),
     );
-    let data = createFeedData<Item>(
-      { items: all, nextCursor: null, revision: 1 },
-      0,
-    );
+    let data = createFeedData(page(all));
 
     for (let cycle = 1; cycle <= 4; cycle++) {
       fetchPage.mockClear();
@@ -176,13 +184,38 @@ describe("syncFeed", () => {
   });
 
   it("nie trzyma linków starszych niż 45 minut", async () => {
-    const { fetchPage } = server([2, 1]);
-    const young = await sync(loaded([2, 1]), fetchPage, 44 * MINUTE);
+    const { state, fetchPage } = server([2, 1]);
+    state.now = 44 * MINUTE;
+    const young = await sync(loaded([2, 1]), fetchPage);
     // Nakładka `since` zwraca i2 — stary link (ponad 30 min) zostaje wymieniony.
     expect(young.items.map((entry) => entry.url)).toEqual(["new2", "u1"]);
 
-    const stale = await sync(loaded([2, 1]), fetchPage, 45 * MINUTE);
+    state.now = 45 * MINUTE;
+    const stale = await sync(loaded([2, 1]), fetchPage);
     expect(stale.items.map((entry) => entry.url)).toEqual(["new2", "new1"]);
+  });
+
+  it("zegar telefonu nie ma znaczenia: liczy się czas z odpowiedzi", async () => {
+    // Telefon spóźniony albo śpieszący się o lata.
+    for (const phone of [0, Date.UTC(2100, 0, 1)]) {
+      vi.useFakeTimers({ now: phone });
+      const serverTime = Date.UTC(2028, 5, 17);
+      const { state, fetchPage } = server([2, 1]);
+      state.now = serverTime + MINUTE;
+      const next = await sync(loaded([2, 1], serverTime), fetchPage);
+      expect(next.items.map((entry) => entry.url)).toEqual(["u2", "u1"]);
+      expect(fetchPage).toHaveBeenCalledTimes(1);
+      vi.useRealTimers();
+    }
+  });
+
+  it("przywrócona strona ze starymi linkami dostaje świeże", () => {
+    // Strona z pamięci sprzed godziny, a potem świeży odczyt.
+    const restored = loaded([2, 1], 0);
+    const fresh = page([item(2, "new2"), item(1, "new1")], 60 * MINUTE);
+    expect(
+      replaceFeed(restored, fresh, keepMediaUrls).items.map((i) => i.url),
+    ).toEqual(["new2", "new1"]);
   });
 
   it("pustą listę wczytuje od nowa", async () => {

@@ -54,17 +54,17 @@ Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem,
 
 ### Stałe założenia
 
-| Parametr        | Wartość                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| Zdjęcia         | JPEG, PNG, HEIC/HEIF, WebP                                                                    |
-| Filmy           | MP4, MOV                                                                                      |
-| Miniatura       | JPEG (jakość 0.8), dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce                   |
-| Upload          | presigned PUT do R2, max 3 równoległe, retry z backoffem (1s, 3s, 10s, 30s)                   |
-| Galeria         | polling co 15 s, paginacja kursorowa po 60 elementów                                          |
-| Pobieranie      | telefon: Web Share API w paczkach; komputer: ZIP w przeglądarce (`client-zip`, bez kompresji) |
-| Wpis w księdze  | max 1 załącznik (zdjęcie lub film, te same limity co w galerii); edycja/usunięcie do 15 min   |
-| Linki do plików | w produkcji presigned GET, ważne 1 h, z `response-content-disposition` (Faza 8)               |
-| Koszt docelowy  | R2: 10 GB gratis, potem ~$0.015/GB-mies.; egress darmowy                                      |
+| Parametr        | Wartość                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| Zdjęcia         | JPEG, PNG, HEIC/HEIF, WebP                                                                     |
+| Filmy           | MP4, MOV                                                                                       |
+| Miniatura       | JPEG (jakość 0.8), dłuższy bok 480 px, ~30–80 KB, generowana w przeglądarce                    |
+| Upload          | presigned PUT do R2, max 3 równoległe, retry z backoffem (1s, 3s, 10s, 30s)                    |
+| Galeria         | polling co 15 s, paginacja kursorowa po 60 elementów                                           |
+| Pobieranie      | telefon: Web Share API w paczkach; komputer: ZIP w przeglądarce (`client-zip`, bez kompresji)  |
+| Wpis w księdze  | max 1 załącznik (zdjęcie lub film, te same limity co w galerii); edycja/usunięcie do 15 min    |
+| Linki do plików | w produkcji presigned GET, ważne co najmniej 1 h (do 90 min), z `response-content-disposition` |
+| Koszt docelowy  | R2: 10 GB gratis, potem ~$0.015/GB-mies.; egress darmowy                                       |
 
 ---
 
@@ -92,14 +92,14 @@ Lokalnie (do Fazy 8) kroki „do R2” obsługuje Worker przez `/api/dev-storage
     ): Promise<{ url: string; headers: Record<string, string> }>;
     createDownloadUrl(
       key: string,
-      opts?: { filename?: string; expiresIn?: number },
+      opts?: { filename?: string },
     ): Promise<string>;
     head(key: string): Promise<{ sizeBytes: number } | null>;
     delete(keys: string[]): Promise<void>;
     listKeys(prefix: string, limit: number): Promise<string[]>;
   }
   ```
-  Dziś istnieje `LocalStorageAdapter` (dev/test, lokalny binding R2 przez `/api/dev-storage/*`); `R2PresignedStorageAdapter` (prod, presign przez `aws4fetch`) powstaje w Fazie 8. Wybór przez `STORAGE_DRIVER`.
+  `LocalStorageAdapter` (dev/test, lokalny binding R2 przez `/api/dev-storage/*`) i `R2PresignedStorageAdapter` (prod, presign przez `aws4fetch`). Wybór przez `STORAGE_DRIVER`.
 - Do Fazy 8 wszystko działa lokalnie (Wrangler emuluje D1 i R2), bez konta Cloudflare.
 - Bindings: `DB` (D1), `MEDIA` (R2). W Fazie 8: bucket prywatny, CORS na PUT/GET/HEAD z domeny aplikacji, sekrety S3 do presignu (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`) przez Wrangler secrets.
 - Niewysłane pliki czekają w IndexedDB telefonu (Faza 7a).
@@ -170,12 +170,12 @@ Lokalnie (do Fazy 8) kroki „do R2” obsługuje Worker przez `/api/dev-storage
 
 ### `password_attempts`
 
-| kolumna      | typ     | uwagi                                              |
-| ------------ | ------- | -------------------------------------------------- |
-| id           | text PK | uuid                                               |
-| event_id     | text FK | cascade; index (event_id, created_at)              |
-| network_hash | text    | SHA-256(IP + id); index (network_hash, created_at) |
-| created_at   | integer | unix ms; wpisy starsze niż 1 h są usuwane          |
+| kolumna      | typ     | uwagi                                             |
+| ------------ | ------- | ------------------------------------------------- |
+| id           | text PK | uuid                                              |
+| event_id     | text FK | cascade; index (event_id, created_at)             |
+| network_hash | text    | HMAC(sieć + id); index (network_hash, created_at) |
+| created_at   | integer | unix ms; wpisy starsze niż 1 h są usuwane         |
 
 Załącznik jest wskazywany od strony `media` (`media.wish_id`, bez osobnego `wishes.media_id`). Wpis z załącznikiem powstaje jako `draft`, a publikuje się, gdy upload załącznika się zakończy (albo gość wybierze „Opublikuj bez załącznika”). Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze.
 
@@ -294,7 +294,7 @@ Każda strona ma własny, stały tytuł karty (bez nazwy wydarzenia).
 - [x] Kolejka: max 3 równolegle, retry z backoffem, status „czeka na sieć” przy `navigator.onLine === false`
 - [x] Upload przez `StorageAdapter.createUploadTarget` + `complete` (lokalnie LocalStorageAdapter); obsługa `UPLOAD_CLOSED`, `VIDEO_TOO_LONG` itd.
 - [x] Ostrzeżenie przed zamknięciem strony (`beforeunload`) gdy kolejka niepusta
-- [x] Rate limit: 300 plików/h na `guestId` i 3000/h na sieć (wspólne Wi-Fi sali); IP zapisywane tylko jako skrót SHA-256 z id wydarzenia
+- [x] Rate limit: 300 plików/h na `guestId` i 3000/h na sieć (wspólne Wi-Fi sali); IP zapisywane tylko jako skrót z id wydarzenia (od Fazy 8a: HMAC)
 - [x] Tabela `media` (+ migracja `0001_create_media`), API `POST /api/e/:token/uploads` i `/uploads/:id/complete`
 - [x] Kolejka wysyłek w layoucie wydarzenia (wysyłanie trwa przy przechodzeniu między ekranami)
       **Gotowe gdy:** 50 zdjęć + 3 filmy wysyłają się na throttlingu „Slow 3G” bez utraty plików. ✅ Sprawdzone: 53 pliki (17 MB) przy ~1,6 Mb/s i 300 ms opóźnienia, z dwoma 5-sekundowymi zanikami sieci — wszystkie wysłane z miniaturami, w 2 min.
@@ -357,7 +357,7 @@ Uwaga: `allow_download = 0` wyłącza tylko ułatwione pobieranie (UI ukryte, en
 
 Jak to działa: PBKDF2-SHA256, 100 000 iteracji (limit runtime Workers), format `pbkdf2-sha256$100000$<sól>$<skrót>`; hasło po normalizacji NFKC i przycięciu spacji, 6–100 znaków. Ciasteczko `eg_access_<eventId>` = `<exp>.<HMAC-SHA256>` (klucz: skrót hasła), HttpOnly, SameSite=Lax, 30 dni; zmiana hasła unieważnia stare.
 
-Znane ograniczenie: hasło nie chroni samych, wcześniej wydanych adresów plików (lokalnie `/api/dev-storage/*`, w produkcji presigned URL ważny do 1 h).
+Znane ograniczenie: hasło nie chroni samych, wcześniej wydanych adresów plików (lokalnie `/api/dev-storage/*`, w produkcji presigned URL ważny do 90 min).
 
 Znane ograniczenie limitu prób: po 60 błędnych próbach z jednej sieci (np. Wi-Fi sali) przez 15 minut także dobre hasło jest tam odrzucane. Goście już wpuszczeni działają dalej.
 
@@ -470,22 +470,22 @@ Ograniczenie: przy tekście 200% przyklejony dolny pasek zajmuje dużą część
 
 **Blokuje deploy** (bez tego nie wystawiamy aplikacji):
 
-- [ ] `requireAdmin()` weryfikuje JWT Cloudflare Access: podpis, `aud`, `iss`, `exp` (sam nagłówek da się podrobić, a panel usuwa pliki i wpisy)
-- [ ] `ADMIN_DEV_BYPASS` nieustawione w produkcji
+- [x] `requireAdmin()` weryfikuje JWT Cloudflare Access: podpis, `aud`, `iss`, `exp` (sam nagłówek da się podrobić, a panel usuwa pliki i wpisy)
+- [ ] `ADMIN_DEV_BYPASS` nieustawione w produkcji (od 8a i tak bez skutku przy `APP_ENV=production`)
 - [ ] Panelu nie da się otworzyć z pominięciem Access (adres `workers.dev`, podglądy wersji): wyłączyć je albo objąć Access
-- [ ] `getStorageDriver()` rzuca błąd przy nieznanej wartości (dziś cicho wybiera `local`); `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie `local`), `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików
+- [x] `getStorageDriver()` rzuca błąd przy nieznanej wartości; produkcja przyjmuje tylko `STORAGE_DRIVER=r2`, a `/api/dev-storage/*` zwraca tam 404 (zmienna zniknęła z `wrangler.jsonc`)
 - [ ] Region UE dla bucketu R2 i bazy D1 (wybierany przy tworzeniu)
-- [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter; presigned PUT z krótką ważnością
+- [x] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter; presigned PUT z krótką ważnością
 - [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share, ZIP i eksporcie w panelu), z odsłoniętym `Content-Length`. Sprawdzić na prawdziwym buckecie paczkę z kilkuset plików i link starszy niż 1 h (R2 musi odpowiedzieć 403 z nagłówkami CORS, inaczej przeglądarka widzi błąd sieci)
-- [ ] Skrót IP do limitu wysyłek (`media.uploader_hash`) i limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
-- [ ] Świeże linki do plików po wygaśnięciu presigned URL (1 h): galeria (np. ponowne pobranie przy błędzie obrazka) i strona wpisu `/e/[eventRef]/wishes/[wishId]` („Spróbuj ponownie” dziś używa tego samego adresu)
+- [x] Skrót IP do limitu wysyłek (`media.uploader_hash`) i limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
+- [x] Świeże linki do plików po wygaśnięciu presigned URL: galeria, podgląd, strona wpisu, ZIP, Web Share i eksport
 - [ ] Wygaśnięcie sesji Access w trakcie eksportu: `fetch` do `/api/admin/*` dostaje przekierowanie na logowanie w innej domenie i wygląda to jak brak sieci. Wykryć (`redirect: "manual"` → `opaqueredirect`), pokazać „Sesja wygasła, odśwież stronę i zaloguj się”; sesja co najmniej na czas eksportu
 
 **Pozostałe:**
 
 - [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`, zmienna `APP_URL` z docelową domeną
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
-- [ ] Presigned GET z `response-content-disposition` (nazwa pliku z `createDownloadUrl`)
+- [x] Presigned GET z `response-content-disposition` (nazwa pliku z `createDownloadUrl`)
 - [ ] Migracje zdalne D1, pierwszy deploy, test uploadu i pobierania z telefonu przez sieć komórkową
 - [ ] Limity planu: zapytania D1 na jedno żądanie przy dużym wydarzeniu (np. 3000 wpisów i plików; operacje dzielone na porcje po 80 id przez `chunkIds`) i czas CPU sprawdzenia hasła (PBKDF2)
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
@@ -495,6 +495,38 @@ Ograniczenie: przy tekście 200% przyklejony dolny pasek zajmuje dużą część
 - [ ] Strona prywatności: dopisać dostawcę i region przechowywania; sprawdzić, że Cloudflare nie dokłada ciasteczek ani analityki
 - [ ] Pilot na mniejszym wydarzeniu, lista poprawek
 - [ ] Test zasięgu i Wi-Fi na sali przed weselem
+
+#### Faza 8a, część A — dostęp, storage, linki (bez konta Cloudflare)
+
+- [x] Jedno źródło konfiguracji `src/lib/cloudflare/config.ts`; `APP_ENV=local` tylko w `.dev.vars`, brak albo literówka zamyka dostęp; `/api/health` sprawdza komplet
+- [x] Bypass panelu i `/api/dev-storage/*` tylko przy `APP_ENV=local` i adresie z tego komputera albo sieci domowej
+- [x] Atrapa R2 (`tests/fake-r2`, `npm run test:e2e:r2`, osobny job CI na tym samym buildzie)
+
+**Konfiguracja.** Lokalnie: `.dev.vars` według `.dev.vars.example`. Produkcja: `APP_ENV=production`, `STORAGE_DRIVER=r2`, `R2_S3_ENDPOINT` (bucket w UE: `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`), `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `UPLOADER_HASH_SECRET` (min. 32 znaki), `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `APP_URL` (https).
+
+**Linki.** PUT ważny 15 min, z podpisanym typem i długością. GET podpisywany z czasem zaokrąglonym do 30 min i ważny 90 min, więc działa co najmniej 60 min; wiek linków w listach liczy zegar serwera (`FeedPage.issuedAt`).
+
+**Adres sieci.** HMAC-SHA256 z `UPLOADER_HASH_SECRET`; IPv6 liczony do /64. Po wdrożeniu stare skróty nie pasują, więc liczniki limitów startują od zera.
+
+Ograniczenie: nagłówek `host` ustala klient, więc w trybie lokalnym chroni bypass tylko przed wystawieniem pod publicznym adresem (np. tunel). Nie wystawiaj serwera deweloperskiego tunelem, który przepisuje `host` na `localhost`. Produkcję zamyka samo `APP_ENV=production`.
+
+#### Faza 8a, część B — praca w produkcji (do zrobienia)
+
+- [ ] Wygaśnięcie sesji Access: wspólny fetch (`redirect: "manual"`), eksport przerywa paczkę, komunikat z linkiem do logowania
+- [ ] Cron (`src/worker.ts`): ratowanie i usuwanie starych wysyłek, obiekty usuniętych wydarzeń (`deleted_events`), próby hasła; `CRON_MODE=report` domyślnie
+- [ ] `wrangler.jsonc`: `env.production` (UE, sekrety, cron, logi bez adresów), `workers_dev` i `preview_urls` wyłączone, `r2-cors.json`
+- [ ] Nagłówki bezpieczeństwa (CSP z R2) w Workerze i `public/_headers`
+- [ ] `docs/DEPLOY.md`
+- [ ] Strona prywatności: Cloudflare, UE, niepełne wysyłki usuwane po 45 dniach
+
+#### [8b] Do sprawdzenia na prawdziwym koncie
+
+- [ ] czy R2 egzekwuje podpisaną długość przy PUT (`complete` i tak porównuje rozmiar przez HEAD)
+- [ ] `If-None-Match: *` przeciw podmianie przyjętego pliku starym adresem PUT (ważnym do 15 min)
+- [ ] czy długa wysyłka rozpoczęta przed wygaśnięciem adresu PUT dochodzi do końca
+- [ ] czy odmowa 403 z R2 ma nagłówki CORS (bez nich przeglądarka widzi błąd sieci i odnawia link dopiero po 30 min)
+- [ ] pobieranie z innej domeny w Safari na iOS (ukryta ramka zamiast `<a download>`)
+- [ ] czas CPU logowania hasłem i podpisywania stron list; rozmiar paczki Workera
 
 **Na prawdziwych telefonach:**
 

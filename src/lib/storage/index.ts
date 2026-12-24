@@ -1,25 +1,28 @@
+import { ConfigError, readStorageConfig } from "@/lib/cloudflare/config";
 import { getEnv } from "@/lib/cloudflare/env";
-import { LocalStorageAdapter } from "./local";
+import { isLocalHost } from "@/lib/http/origin";
+import { createStorage } from "./factory";
 import type { StorageAdapter, StorageBucket } from "./types";
 
-type StorageDriver = "local" | "r2";
-
-export function getStorageDriver(): StorageDriver {
-  const driver: string = getEnv().STORAGE_DRIVER;
-  return driver === "r2" ? "r2" : "local";
+export function getStorageDriver() {
+  return readStorageConfig(getEnv()).driver;
 }
 
-/** Bucket do bezpośredniego użycia wyłącznie przez endpointy /api/dev-storage. */
-export function getLocalBucket(): StorageBucket | null {
-  return getStorageDriver() === "local" ? getEnv().MEDIA : null;
+/**
+ * Bucket do bezpośredniego użycia wyłącznie przez endpointy /api/dev-storage:
+ * tylko lokalny sterownik (dozwolony jedynie przy `APP_ENV=local`) i adres
+ * z tego komputera albo domowej sieci. W każdym innym przypadku null.
+ */
+export function getLocalBucket(host: string | null): StorageBucket | null {
+  try {
+    if (getStorageDriver() !== "local" || !isLocalHost(host)) return null;
+  } catch (error) {
+    if (error instanceof ConfigError) return null;
+    throw error;
+  }
+  return getEnv().MEDIA;
 }
 
 export function getStorage(): StorageAdapter {
-  const driver = getStorageDriver();
-  if (driver === "local") {
-    return new LocalStorageAdapter(getEnv().MEDIA);
-  }
-  throw new Error(
-    "STORAGE_DRIVER=r2 nie jest jeszcze obsługiwany (R2PresignedStorageAdapter powstaje w Fazie 8).",
-  );
+  return createStorage(getEnv());
 }

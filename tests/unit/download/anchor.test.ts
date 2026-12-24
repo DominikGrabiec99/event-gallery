@@ -23,6 +23,20 @@ describe("downloadSequentially", () => {
     expect(saved).toEqual(["a", "b"]);
   });
 
+  it("bierze świeży link, a usunięty plik pomija", async () => {
+    const trigger = vi.fn();
+    const saved: string[] = [];
+    await downloadSequentially(files, {
+      signal: new AbortController().signal,
+      onSaved: (id) => saved.push(id),
+      resolveUrl: async (file) => (file.id === "a" ? null : "/fresh"),
+      trigger,
+      wait: async () => {},
+    });
+    expect(trigger.mock.calls).toEqual([["/fresh", "b.jpg"]]);
+    expect(saved).toEqual(["b"]);
+  });
+
   it("anulowanie przerywa kolejkę", async () => {
     const controller = new AbortController();
     const trigger = vi.fn(() => controller.abort());

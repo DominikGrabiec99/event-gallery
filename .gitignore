@@ -5,7 +5,7 @@
 /.next/
 /out/
 /.open-next/
-/.wrangler/
+.wrangler/
 
 # testing
 /coverage

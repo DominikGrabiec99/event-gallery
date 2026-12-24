@@ -61,7 +61,11 @@ async function openResponse(
   let response: Response;
   try {
     signal.throwIfAborted();
-    response = await fetch(url, { signal: controller.signal });
+    // `no-store`: Chrome potrafi oddać z pamięci odpowiedź dla <img> bez CORS.
+    response = await fetch(url, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
   } catch {
     done();
     signal.throwIfAborted();

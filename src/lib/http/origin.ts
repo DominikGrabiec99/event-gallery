@@ -1,14 +1,16 @@
 import { headers } from "next/headers";
+import { readAppUrl } from "@/lib/cloudflare/config";
 import { getEnv } from "@/lib/cloudflare/env";
 
 /**
  * Publiczny adres aplikacji do linków i kodów QR. Najpierw `APP_URL`
  * (stały adres, np. domena albo IP w sieci LAN przy testach z telefonu),
- * w przeciwnym razie adres z bieżącego żądania.
+ * w przeciwnym razie (tylko lokalnie; produkcja wymaga `APP_URL`) adres
+ * z bieżącego żądania.
  */
 export async function getAppOrigin(): Promise<string> {
-  const configured = getEnv().APP_URL;
-  if (configured) return configured.replace(/\/+$/, "");
+  const configured = readAppUrl(getEnv());
+  if (configured) return configured;
 
   const requestHeaders = await headers();
   const host =
@@ -35,4 +37,11 @@ export function isLocalUrl(url: string): boolean {
   }
   // Nazwa bez kropki (`localhost`, nazwa komputera) działa tylko w sieci.
   return !hostname.includes(".") || /\.(local|localhost)$/.test(hostname);
+}
+
+/** `isLocalUrl` dla nagłówka `host`; brak albo dziwna wartość = nie. */
+export function isLocalHost(host: string | null): boolean {
+  if (!host || !/^([\w.-]+|\[::1\])(:\d+)?$/.test(host)) return false;
+  const url = `http://${host}`;
+  return URL.canParse(url) && isLocalUrl(url);
 }

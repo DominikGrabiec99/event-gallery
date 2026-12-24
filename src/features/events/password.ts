@@ -3,6 +3,7 @@
  * Wyłącznie WebCrypto (działa w Workers i w Node).
  */
 import { fromHex, toHex } from "@/lib/utils/hex";
+import { importHmacKey } from "@/lib/utils/hmac";
 import { normalizePassword } from "@/lib/validation/password";
 
 /** Więcej niż 100 000 iteracji PBKDF2 runtime Workers odrzuca. */
@@ -61,21 +62,13 @@ export function accessCookieName(eventId: string): string {
   return `eg_access_${eventId}`;
 }
 
-/** Kluczem jest skrót hasła, więc zmiana hasła (nowa sól) unieważnia ciasteczka. */
-function hmacKey(passwordHash: string) {
-  return crypto.subtle.importKey(
-    "raw",
-    encode(passwordHash),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"],
-  );
-}
-
 const signedText = (eventId: string, expiresAt: string) =>
   encode(`${eventId}.${expiresAt}`);
 
-/** Wartość ciasteczka `<exp>.<HMAC>`; `exp` w sekundach. */
+/**
+ * Wartość ciasteczka `<exp>.<HMAC>`; `exp` w sekundach. Kluczem jest skrót
+ * hasła, więc zmiana hasła (nowa sól) unieważnia ciasteczka.
+ */
 export async function createAccessToken(
   passwordHash: string,
   eventId: string,
@@ -84,7 +77,7 @@ export async function createAccessToken(
   const expiresAt = String(Math.floor(now / 1000) + ACCESS_MAX_AGE_S);
   const signature = await crypto.subtle.sign(
     "HMAC",
-    await hmacKey(passwordHash),
+    await importHmacKey(passwordHash),
     signedText(eventId, expiresAt),
   );
   return `${expiresAt}.${toHex(signature)}`;
@@ -102,7 +95,7 @@ export async function verifyAccessToken(
   if (!(Number(expiresAt) * 1000 > now)) return false;
   return crypto.subtle.verify(
     "HMAC",
-    await hmacKey(passwordHash),
+    await importHmacKey(passwordHash),
     signatureBytes,
     signedText(eventId, expiresAt),
   );

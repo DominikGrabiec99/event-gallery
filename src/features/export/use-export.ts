@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { pickSaveTarget } from "@/features/download/zip";
 import { zipArchiveName } from "@/features/download/filename";
+import { createLinkSource } from "@/features/download/links";
 import { errorMessage } from "@/lib/api/client";
 import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
 import { MB } from "@/lib/validation/limits";
@@ -13,7 +14,6 @@ import {
   requestExportFiles,
   requestExportLinks,
 } from "./api-client";
-import { createLinkSource } from "./links";
 import { recordPack, type ExportPack } from "./packs";
 import { DamagedPackError, downloadPack } from "./run-pack";
 import {

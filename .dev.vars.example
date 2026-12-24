@@ -1,5 +1,10 @@
 # Skopiuj do .dev.vars (plik jest w .gitignore).
-# Lokalnie panel admina działa bez Cloudflare Access (używane od Fazy 1).
+# Bez APP_ENV aplikacja nie wpuszcza nikogo; `local` wpisujemy tylko tutaj.
+APP_ENV=local
+# Pliki w lokalnym (emulowanym) buckecie, przez /api/dev-storage/*.
+STORAGE_DRIVER=local
+# Lokalnie panel admina działa bez Cloudflare Access. Tylko pod adresem z tego
+# komputera albo domowej sieci (localhost, 192.168.x.x, 10.x.x.x).
 ADMIN_DEV_BYPASS=1
 
 # Opcjonalnie: stały adres do linków i kodów QR. Przy testach z telefonu w tej

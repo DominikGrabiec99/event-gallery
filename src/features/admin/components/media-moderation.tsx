@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { MediaViewer } from "@/features/gallery/components/media-viewer";
 import { SelectionToolbar } from "@/features/gallery/components/selection-toolbar";
@@ -11,6 +12,7 @@ import { formatFileCount } from "@/lib/format/plural";
 import { keepMediaUrls } from "@/lib/hooks/feed-state";
 import { useStableUrls } from "@/lib/hooks/use-stable-urls";
 import { ID_LIST_MAX } from "@/lib/validation/common";
+import type { FeedPage } from "@/lib/validation/feed";
 import type { GalleryItem } from "@/lib/validation/gallery";
 import type {
   ModerationAction,
@@ -19,7 +21,6 @@ import type {
 import { moderateMediaAction } from "../actions";
 import { callAction } from "../call-action";
 import { DONE_LABELS, moderationPath } from "../labels";
-import type { ModerationPage } from "../moderation-list";
 import { useModeration } from "../use-moderation";
 import { ModerationBody } from "./moderation-body";
 import { ModerationButtons } from "./moderation-buttons";
@@ -38,8 +39,9 @@ export function MediaModeration({
 }: {
   eventId: string;
   status: ModerationStatus;
-  page: ModerationPage<GalleryItem>;
+  page: FeedPage<GalleryItem>;
 }) {
+  const router = useRouter();
   const items = useStableUrls(page, keepMediaUrls);
   const selection = useSelection();
   const selected = items.filter((item) => selection.ids.has(item.id));
@@ -124,6 +126,7 @@ export function MediaModeration({
           hasMore={page.nextCursor !== null}
           onNavigate={(index) => setViewerId(items[index].id)}
           onClose={() => setViewerId(null)}
+          onRetry={() => router.refresh()}
           notice={fallback.notice}
           renderActions={(item) => (
             <ModerationButtons

@@ -10,7 +10,7 @@ import {
 
 /** `since` cofamy o zakładkę: równoległe zapisy mogą dotrzeć z opóźnieniem. */
 const SINCE_OVERLAP_MS = 5_000;
-/** Linków starszych niż tyle nie trzymamy (presigned URL żyje 1 h). */
+/** Linków starszych niż tyle nie trzymamy (presigned URL działa min. 1 h). */
 const URL_MAX_AGE_MS = 45 * 60 * 1000;
 /** Przy scalaniu zostawiamy tylko linki młodsze — inne podmieniamy na świeże. */
 const URL_REUSE_MS = 30 * 60 * 1000;
@@ -24,7 +24,7 @@ export type FeedData<T> = {
   items: T[];
   nextCursor: string | null;
   revision: number;
-  /** Kiedy wydano linki elementu (id → unix ms). */
+  /** Kiedy wydano linki elementu (id → `issuedAt`, zegar serwera). */
   urlsAt: ReadonlyMap<string, number>;
 };
 
@@ -48,12 +48,14 @@ function compareKeys(a: FeedItemBase, b: FeedItemBase): number {
   return a.id > b.id ? -1 : 1;
 }
 
-/** Nowsze wersje elementów, z zachowaniem młodych linków i ich wieku. */
+/**
+ * Nowsze wersje elementów, z zachowaniem młodych linków i ich wieku. Wiek to
+ * różnica czasów z serwera, więc zegar telefonu nie ma znaczenia.
+ */
 function refreshItems<T extends FeedItemBase>(
   previous: Pick<FeedData<T>, "items" | "urlsAt">,
-  incoming: T[],
+  { items: incoming, issuedAt: now }: Pick<FeedPage<T>, "items" | "issuedAt">,
   keepUrls: KeepUrls<T>,
-  now: number,
 ) {
   const known = new Map(previous.items.map((item) => [item.id, item]));
   const urlsAt = new Map<string, number>();
@@ -72,14 +74,13 @@ function refreshItems<T extends FeedItemBase>(
 
 export function createFeedData<T extends FeedItemBase>(
   page: FeedPage<T> | null,
-  now: number,
 ): FeedData<T> {
   const items = page?.items ?? [];
   return {
     items,
     nextCursor: page?.nextCursor ?? null,
     revision: page?.revision ?? 0,
-    urlsAt: new Map(items.map((item) => [item.id, now])),
+    urlsAt: new Map(items.map((item) => [item.id, page!.issuedAt])),
   };
 }
 
@@ -88,10 +89,9 @@ export function replaceFeed<T extends FeedItemBase>(
   data: FeedData<T>,
   page: FeedPage<T>,
   keepUrls: KeepUrls<T>,
-  now: number,
 ): FeedData<T> {
   return {
-    ...refreshItems(data, page.items, keepUrls, now),
+    ...refreshItems(data, page, keepUrls),
     nextCursor: page.nextCursor,
     revision: page.revision,
   };
@@ -100,11 +100,10 @@ export function replaceFeed<T extends FeedItemBase>(
 /** Dokłada elementy, a znane podmienia nowszą wersją. */
 export function mergeFeed<T extends FeedItemBase>(
   data: FeedData<T>,
-  incoming: T[],
+  incoming: Pick<FeedPage<T>, "items" | "issuedAt">,
   keepUrls: KeepUrls<T>,
-  now: number,
 ): FeedData<T> {
-  const fresh = refreshItems(data, incoming, keepUrls, now);
+  const fresh = refreshItems(data, incoming, keepUrls);
   const byId = new Map(data.items.map((item) => [item.id, item]));
   for (const item of fresh.items) byId.set(item.id, item);
   return {
@@ -141,6 +140,7 @@ async function loadRange<T extends FeedItemBase>(
     items,
     nextCursor: nextCursor && items.length ? encodeCursor(items.at(-1)!) : null,
     revision: first.revision,
+    issuedAt: first.issuedAt,
   };
 }
 
@@ -152,7 +152,7 @@ async function loadSince<T extends FeedItemBase>(
   fetchPage: FeedFetcher<T>,
   since: number,
   first: FeedPage<T>,
-): Promise<T[]> {
+): Promise<Pick<FeedPage<T>, "items" | "issuedAt">> {
   const items = [...first.items];
   let { nextCursor } = first;
   while (nextCursor) {
@@ -160,7 +160,7 @@ async function loadSince<T extends FeedItemBase>(
     items.push(...page.items);
     nextCursor = page.nextCursor;
   }
-  return items;
+  return { items, issuedAt: first.issuedAt };
 }
 
 /**
@@ -171,10 +171,9 @@ export async function syncFeed<T extends FeedItemBase>(
   data: FeedData<T>,
   fetchPage: FeedFetcher<T>,
   keepUrls: KeepUrls<T>,
-  now: number,
 ): Promise<(current: FeedData<T>) => FeedData<T>> {
   const replace = (page: FeedPage<T>) => (current: FeedData<T>) =>
-    replaceFeed(current, page, keepUrls, now);
+    replaceFeed(current, page, keepUrls);
   const [newest] = data.items;
   if (!newest) return replace(await fetchPage({}));
 
@@ -182,10 +181,13 @@ export async function syncFeed<T extends FeedItemBase>(
   const update = await fetchPage({ since });
   // Coś zniknęło lub się zmieniło albo linki zaraz wygasną: przeładowujemy
   // cały wczytany zakres.
-  if (update.revision !== data.revision || hasStaleUrls(data, now)) {
+  if (
+    update.revision !== data.revision ||
+    hasStaleUrls(data, update.issuedAt)
+  ) {
     return replace(await loadRange(fetchPage, data.items.at(-1)!));
   }
   // Rewizja zmieniona w trakcie doczytywania zostanie wykryta w następnym cyklu.
   const incoming = await loadSince(fetchPage, since, update);
-  return (current) => mergeFeed(current, incoming, keepUrls, now);
+  return (current) => mergeFeed(current, incoming, keepUrls);
 }

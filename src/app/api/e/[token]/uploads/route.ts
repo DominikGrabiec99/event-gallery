@@ -2,6 +2,8 @@ import type { NextRequest } from "next/server";
 import { createUpload, getUploadEvent } from "@/features/upload/server";
 import { clientIp, hashNetwork } from "@/lib/api/network";
 import { parseJsonBody } from "@/lib/api/request";
+import { readUploaderHashSecret } from "@/lib/cloudflare/config";
+import { getEnv } from "@/lib/cloudflare/env";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
 import { createUploadSchema } from "@/lib/validation/media";
@@ -19,7 +21,11 @@ export async function POST(
   const input = await parseJsonBody(request, createUploadSchema);
   if (input instanceof Response) return input;
 
-  const uploaderHash = await hashNetwork(clientIp(request), event.id);
+  const uploaderHash = await hashNetwork(
+    clientIp(request),
+    event.id,
+    readUploaderHashSecret(getEnv()),
+  );
   const result = await createUpload(
     db,
     getStorage(),
