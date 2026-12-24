@@ -1,6 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { createPanelEvent, saveSettings } from "../helpers/admin-events";
+import { type Page, type TestInfo } from "@playwright/test";
+import { expect, test } from "../helpers/test";
+import {
+  ACCESS_LOGIN_REDIRECT,
+  createPanelEvent,
+  saveSettings,
+  SESSION_EXPIRED,
+} from "../helpers/admin-events";
 import {
   downloadZip,
   onlyOn,
@@ -404,4 +410,66 @@ test("same uszkodzone pliki: pominięcie odblokowuje, a panel je nazywa", async 
     page.getByRole("button", { name: /^Pobierz paczkę/ }),
   ).toHaveCount(0);
   await expect(page.getByText(/Wszystkie paczki/)).toHaveCount(0);
+});
+
+test("wygasła sesja przerywa eksport bez strat, a po zalogowaniu go dokańcza", async ({
+  page,
+}, testInfo) => {
+  onlyOn(testInfo, "desktop");
+  test.slow();
+  await removeSavePicker(page);
+  const panel = await exportOfGallery(page, testInfo, "Sesja");
+  const downloads: string[] = [];
+  page.on("download", (download) =>
+    downloads.push(download.suggestedFilename()),
+  );
+  const expired = page.getByRole("alert").filter({ hasText: SESSION_EXPIRED });
+  const login = page.getByRole("link", { name: "Zaloguj się w nowej karcie" });
+  const card = packCard(page, "Paczka 1");
+  const expire = (url: string) =>
+    page.route(url, (route) => route.fulfill(ACCESS_LOGIN_REDIRECT));
+
+  // Sesja ważna przy starcie paczki, wygasa przy pierwszych linkach.
+  await expire("**/export/links");
+  await page.getByRole("button", { name: "Pobierz paczkę 1" }).click();
+  await expect(card).toContainText(SESSION_EXPIRED);
+  await expect(card).toContainText("Nie pobrana");
+  await expect(login).toHaveAttribute("href", "/admin");
+  await expect(login).toHaveAttribute("target", "_blank");
+  await expect(
+    page.getByRole("button", { name: "Pomiń nieudane i pobierz resztę" }),
+  ).toHaveCount(0);
+  await expect(packCard(page, "Paczka 2 (brakujące)")).toHaveCount(0);
+  await expect(page.getByText(/Nie da się pobrać/)).toHaveCount(0);
+  await expect(page.getByText(/Wszystkie paczki/)).toHaveCount(0);
+
+  // Wygasła już przed kliknięciem: komunikat bez pobierania czegokolwiek.
+  await expire("**/api/admin/session");
+  await card.getByRole("button", { name: "Spróbuj ponownie" }).click();
+  await expect(expired).toBeVisible();
+  expect(downloads).toEqual([]);
+
+  // Sam spis wpisów i odświeżenie listy też mówią o sesji.
+  await expire("**/export/wishes*");
+  await page.getByRole("button", { name: "Pobierz same wpisy (TXT)" }).click();
+  await expect(expired).toHaveCount(2);
+  await expire("**/export/files*");
+  await page.getByRole("button", { name: "Odśwież listę" }).click();
+  await expect(expired).toHaveCount(3);
+  expect(downloads).toEqual([]);
+
+  // Po zalogowaniu (w innej karcie) ta sama strona kończy paczkę.
+  await page.unrouteAll();
+  await page.getByRole("button", { name: "Odśwież listę" }).click();
+  await expect(expired).toHaveCount(2);
+  const pack = await downloadZip(page, "Spróbuj ponownie");
+  expect(pack.entries).toHaveLength(4);
+  await expect(
+    page.getByText(/Wszystkie paczki przekazano do pobrania/),
+  ).toBeVisible();
+
+  // Po przeładowaniu strony nic nie jest oznaczone jako stracone.
+  await openExport(page, panel);
+  await expect(page.getByText(/Nie da się pobrać/)).toHaveCount(0);
+  await expect(packCard(page, "Paczka 2 (brakujące)")).toHaveCount(0);
 });

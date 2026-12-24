@@ -5,6 +5,7 @@ import {
   readAccessConfig,
   readAppEnv,
   readAppUrl,
+  readCronMode,
   readStorageConfig,
   readUploaderHashSecret,
 } from "@/lib/cloudflare/config";
@@ -97,5 +98,18 @@ describe("wartości", () => {
       teamDomain: "https://team.cloudflareaccess.com",
       audience: "test-audience",
     });
+  });
+});
+
+describe("CRON_MODE", () => {
+  it.each([undefined, "", "report", "Delete", "delete ", "usun", 1, true])(
+    "%j to sam raport",
+    (value) => {
+      expect(readCronMode({ CRON_MODE: value })).toBe("report");
+    },
+  );
+
+  it("kasuje tylko przy `delete`", () => {
+    expect(readCronMode({ CRON_MODE: "delete" })).toBe("delete");
   });
 });

@@ -53,9 +53,8 @@ function ExportStatus({
   if (state.status === "error") {
     return (
       <div className="flex flex-col items-start gap-2">
-        <FormError>
-          Nie udało się sprawdzić, co zostało pobrane. {state.message}
-        </FormError>
+        <FormError>Nie udało się sprawdzić, co zostało pobrane.</FormError>
+        <FormError>{state.message}</FormError>
         <Button type="button" variant="outline" onClick={onRetry}>
           Spróbuj ponownie
         </Button>

@@ -1,3 +1,5 @@
+import { SessionLink } from "./session-link";
+
 /** Komunikat błędu pod polem formularza (powiązany przez aria-describedby). */
 export function FieldError({
   id,
@@ -21,8 +23,9 @@ export function FieldError({
 export function FormError({ children }: { children?: React.ReactNode }) {
   if (!children) return null;
   return (
-    <p role="alert" className="text-sm text-destructive">
-      {children}
-    </p>
+    <div role="alert" className="text-sm text-destructive">
+      <p>{children}</p>
+      <SessionLink message={children} />
+    </div>
   );
 }

@@ -1,10 +1,9 @@
-import { drizzle } from "drizzle-orm/d1";
-import * as schema from "./schema";
 import { getEnv } from "@/lib/cloudflare/env";
+import { createDb } from "./create";
+
+export type { Db } from "./create";
 
 /** Klient Drizzle dla bieżącego żądania (binding D1 `DB`). */
 export function getDb() {
-  return drizzle(getEnv().DB, { schema });
+  return createDb(getEnv().DB);
 }
-
-export type Db = ReturnType<typeof getDb>;

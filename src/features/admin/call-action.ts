@@ -1,4 +1,5 @@
 import type { ActionResult } from "./moderation";
+import { actionFailure } from "./session-check";
 
 const OFFLINE_MESSAGE =
   "Nie udało się połączyć z serwerem. Sprawdź internet i spróbuj ponownie.";
@@ -11,8 +12,7 @@ export async function callAction<T>(
   try {
     result = await action();
   } catch (error) {
-    console.error(error);
-    throw new Error(OFFLINE_MESSAGE);
+    throw new Error(await actionFailure(error, OFFLINE_MESSAGE));
   }
   if (!result.ok) throw new Error(result.message);
   return result;

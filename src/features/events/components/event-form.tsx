@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { FormError } from "@/components/ui/field-error";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { actionFailure } from "@/features/admin/session-check";
 import type { EventRecord } from "@/lib/db/schema";
 import { createEventAction, type CreateEventState } from "../actions";
 import { slugify, TOKEN_LENGTH } from "../ref";
@@ -11,12 +12,23 @@ import { EventFields } from "./event-fields";
 import { keepFieldsAfterAction } from "./keep-fields";
 
 const TOKEN_PLACEHOLDER = "•".repeat(TOKEN_LENGTH);
+const CREATE_FAILED =
+  "Nie udało się zapisać wydarzenia. Sprawdź internet i spróbuj ponownie.";
+
+/** Błąd połączenia albo sesji zostawia wypełniony formularz. */
+async function create(
+  previous: CreateEventState,
+  formData: FormData,
+): Promise<CreateEventState> {
+  try {
+    return await createEventAction(previous, formData);
+  } catch (error) {
+    return { formError: await actionFailure(error, CREATE_FAILED) };
+  }
+}
 
 export function EventForm({ origin }: { origin: string }) {
-  const [state, formAction] = useActionState<CreateEventState, FormData>(
-    createEventAction,
-    {},
-  );
+  const [state, formAction] = useActionState(create, {});
   // Pola kontrolowane: bez tego data znikałaby po błędzie walidacji.
   const [values, setValues] = useState({
     name: "",

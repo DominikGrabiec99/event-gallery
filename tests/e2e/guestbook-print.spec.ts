@@ -1,11 +1,10 @@
 import { readFile } from "node:fs/promises";
 import {
-  expect,
-  test,
   type APIRequestContext,
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import {
   createPanelEvent,
   openLimits,

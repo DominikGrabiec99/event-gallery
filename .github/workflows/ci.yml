@@ -41,12 +41,18 @@ jobs:
       - run: npx opennextjs-cloudflare build
       # Bez APP_ENV z .dev.vars aplikacja (i /api/health) jest zamknięta.
       - run: cp .dev.vars.example .dev.vars
-      - name: Smoke test na lokalnym runtime Workers
+      # Sama paczka i konfiguracja produkcji, bez logowania do Cloudflare.
+      - run: npx wrangler deploy --dry-run --env production
+      - name: Smoke test na lokalnym runtime Workers (z cronem)
         run: |
-          npx wrangler dev --port 8787 > wrangler.log 2>&1 &
+          npm run db:migrate:local
+          npx wrangler dev --port 8787 --test-scheduled > wrangler.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/api/health && break; sleep 2; done
           curl -sf http://localhost:8787/api/health
           curl -sf http://localhost:8787/ | grep -q "Galeria wydarzenia"
+          curl -sfI http://localhost:8787/ | grep -qi "content-security-policy"
+          curl -sf "http://localhost:8787/__scheduled?cron=*+*+*+*+*"
+          grep -q 'cron {"mode":"report"' wrangler.log
       - if: failure()
         run: cat wrangler.log
       - uses: actions/upload-artifact@v4

@@ -3,7 +3,8 @@
  * tylko to, czego nikt nie widział i co nie dotarło w całości (albo zostało
  * zastąpione); reszta trafia do decyzji organizatora. Tryb `recover` (przed
  * usunięciem wydarzenia) niczego nie kasuje, za to ratuje także świeże.
- * Bez `getEnv()`, żeby dało się wywołać z crona (Faza 8).
+ * Cron (`features/cron`) robi z tego tylko ratowanie i usuwanie starych
+ * wysyłek; wpisów nie dotyka.
  */
 import {
   and,
@@ -16,7 +17,7 @@ import {
   notExists,
   type SQL,
 } from "drizzle-orm";
-import { findArrivedUpload } from "@/features/upload/server";
+import { rescueUpload, STALE_UPLOAD_MS } from "@/features/upload/rescue";
 import { attachmentsFor, publishDraftWish } from "@/features/wishes/server";
 import type { Db } from "@/lib/db/client";
 import { deleteContent } from "@/lib/db/queries/content";
@@ -29,8 +30,6 @@ import {
 import type { StorageAdapter } from "@/lib/storage/types";
 import { MODERATION_STATUSES } from "@/lib/validation/moderation";
 
-/** Dłużej niż 30 dni, przez które telefon gościa może jeszcze dosłać plik. */
-const STALE_MS = 45 * 24 * 60 * 60 * 1000;
 /** Gość może jeszcze dosyłać załącznik do tak świeżego szkicu. */
 const RECOVER_DRAFT_AGE_MS = 60 * 60 * 1000;
 /** Plik to kilka wywołań R2 i D1, a żądanie ma ich ograniczoną liczbę. */
@@ -56,7 +55,7 @@ function leftoverConditions(
   eventId: string,
   { recover, after, now = Date.now() }: CleanupOptions,
 ) {
-  const cutoff = now - STALE_MS;
+  const cutoff = now - STALE_UPLOAD_MS;
   const draftCutoff = recover ? now - RECOVER_DRAFT_AGE_MS : cutoff;
   const acceptedAttachment = db
     .select({ id: media.id })
@@ -117,37 +116,6 @@ async function countWishes(
     total += row.count;
   }
   return total;
-}
-
-/**
- * Plik, który dotarł w całości bez potwierdzenia, to może jedyna kopia na
- * serwerze: trafia do akceptacji. false = nie dotarł.
- */
-async function rescueUpload(
-  db: Db,
-  storage: StorageAdapter,
-  record: MediaRecord,
-): Promise<boolean> {
-  // `failed` to załącznik zastąpiony przez gościa innym.
-  if (record.status !== "uploading") return false;
-  const arrived = await findArrivedUpload(storage, record);
-  if (!arrived) return false;
-  const [wish] = record.wishId
-    ? await db
-        .select({ status: wishes.status })
-        .from(wishes)
-        .where(eq(wishes.id, record.wishId))
-    : [];
-  await db
-    .update(media)
-    .set({
-      // Przy widocznym wpisie „oczekujący” załącznik widzieliby goście.
-      status: wish?.status === "visible" ? "hidden" : "pending",
-      thumbKey: arrived.thumbKey,
-      publishedAt: record.createdAt,
-    })
-    .where(and(eq(media.id, record.id), eq(media.status, "uploading")));
-  return true;
 }
 
 async function cleanupFiles(

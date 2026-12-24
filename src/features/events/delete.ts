@@ -5,7 +5,13 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
-import { events, media, passwordAttempts, wishes } from "@/lib/db/schema";
+import {
+  deletedEvents,
+  events,
+  media,
+  passwordAttempts,
+  wishes,
+} from "@/lib/db/schema";
 import { eventPrefix } from "@/lib/storage/keys";
 import type { StorageAdapter } from "@/lib/storage/types";
 import { sameEventName, type DeleteEventInput } from "@/lib/validation/events";
@@ -39,11 +45,13 @@ export type PurgeStep = { done: boolean; removed: number };
  * Jedna porcja usuwania: pliki w storage, potem rekordy plików, wpisy i na
  * końcu samo wydarzenie. Każdy krok zaczyna od listy plików, więc wydarzenie
  * znika dopiero, gdy storage jest pusty. null = wydarzenie nie jest usuwane.
+ * Razem z wydarzeniem zapisujemy jego id dla crona (spóźnione wysyłki).
  */
 export async function purgeEventStep(
   db: Db,
   storage: StorageAdapter,
   eventId: string,
+  now = Date.now(),
 ): Promise<PurgeStep | null> {
   const [event] = await db
     .select({ deletingAt: events.deletingAt })
@@ -74,6 +82,10 @@ export async function purgeEventStep(
   }
 
   await db.batch([
+    db
+      .insert(deletedEvents)
+      .values({ eventId, deletedAt: now })
+      .onConflictDoNothing(),
     db.delete(passwordAttempts).where(eq(passwordAttempts.eventId, eventId)),
     db.delete(events).where(eq(events.id, eventId)),
   ]);

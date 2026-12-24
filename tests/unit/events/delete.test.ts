@@ -2,7 +2,13 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { getDeletionCounts } from "@/features/admin/counts";
 import { purgeEventStep, startEventDeletion } from "@/features/events/delete";
-import { events, media, passwordAttempts, wishes } from "@/lib/db/schema";
+import {
+  deletedEvents,
+  events,
+  media,
+  passwordAttempts,
+  wishes,
+} from "@/lib/db/schema";
 import { eventPrefix, originalKey, thumbKey } from "@/lib/storage/keys";
 import {
   createTestStorage,
@@ -192,6 +198,32 @@ describe("usuwanie porcjami", () => {
 
     await finish(event);
     expect(keysOf(event)).toEqual([]);
+  });
+
+  it("zapisuje id usuniętego razem z usunięciem, także po błędzie", async () => {
+    const listed = async (event: SeededEvent) =>
+      ctx.db
+        .select()
+        .from(deletedEvents)
+        .where(eq(deletedEvents.eventId, event.id));
+    const event = await seedEvent(ctx.db);
+    await start(event);
+    const broken = vi
+      .spyOn(ctx.db, "batch")
+      .mockRejectedValueOnce(new Error("D1"));
+    await expect(step(event)).rejects.toThrow("D1");
+    broken.mockRestore();
+    expect(await listed(event)).toEqual([]);
+    expect((await rowsOf(event)).events).toBe(1);
+
+    expect(await purgeEventStep(ctx.db, storage, event.id, 5_000)).toEqual({
+      done: true,
+      removed: 0,
+    });
+    await step(event);
+    expect(await listed(event)).toEqual([
+      { eventId: event.id, deletedAt: 5_000 },
+    ]);
   });
 
   it("dwa równoległe przebiegi kończą się bez błędu", async () => {

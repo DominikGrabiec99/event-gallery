@@ -4,7 +4,7 @@
  * prawdziwy CORS). Sprawdza podpis i ważność, pliki trzyma w tym samym
  * lokalnym bindingu. Cała reszta ruchu trafia do aplikacji.
  */
-import app from "app-worker";
+import app from "../../src/worker";
 import { verifyPresigned } from "../helpers/sigv4";
 
 const APP_ORIGIN = "http://localhost:3000";
@@ -30,6 +30,17 @@ async function serveObject(
       headers: allowed ? CORS : {},
     });
   }
+  const refusal = verifyPresigned(
+    { method: request.method, url: request.url, headers: request.headers },
+    {
+      accessKeyId: env.R2_ACCESS_KEY_ID!,
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
+    },
+  );
+  // Jak R2: odmowa (np. ExpiredRequest) nie ma nagłówków CORS, więc `fetch`
+  // widzi tylko błąd sieci.
+  if (refusal) return new Response(refusal, { status: 403 });
+
   const respond = (
     body: BodyInit | null,
     status: number,
@@ -39,15 +50,6 @@ async function serveObject(
       status,
       headers: { ...headers, ...(allowed && CORS) },
     });
-
-  const refusal = verifyPresigned(
-    { method: request.method, url: request.url, headers: request.headers },
-    {
-      accessKeyId: env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
-    },
-  );
-  if (refusal) return respond(refusal, 403);
 
   const url = new URL(request.url);
   const prefix = `/${env.R2_BUCKET_NAME}/`;
@@ -77,7 +79,7 @@ const worker: ExportedHandler<CloudflareEnv> = {
   fetch(request, env, ctx) {
     return new URL(request.url).hostname === "127.0.0.1"
       ? serveObject(request, env)
-      : app.fetch!(request, env, ctx);
+      : app.fetch(request, env, ctx);
   },
 };
 

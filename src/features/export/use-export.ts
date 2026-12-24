@@ -4,6 +4,11 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { pickSaveTarget } from "@/features/download/zip";
 import { zipArchiveName } from "@/features/download/filename";
 import { createLinkSource } from "@/features/download/links";
+import { isAdminSessionExpired } from "@/features/admin/session-check";
+import {
+  ADMIN_SESSION_MESSAGE,
+  AdminSessionError,
+} from "@/lib/api/admin-session";
 import { errorMessage } from "@/lib/api/client";
 import { useBeforeUnloadWarning } from "@/lib/hooks/use-before-unload-warning";
 import { MB } from "@/lib/validation/limits";
@@ -29,12 +34,23 @@ import { exportReducer, INITIAL_EXPORT } from "./state";
 export const MEMORY_PACK_BYTES = 500 * MB;
 /** Co ile pobranych bajtów odświeżamy pasek postępu. */
 const PROGRESS_STEP_BYTES = 256 * 1024;
+/** Sprawdzenie sesji mieści się w czasie, przez który klik jest „gestem”. */
+const SESSION_CHECK_MS = 2_000;
 
 const PACK_FAILED =
   "Nie udało się pobrać paczki. Sprawdź połączenie i spróbuj ponownie.";
 const DAMAGED_PACK =
   "Żadnego pliku nie udało się dodać: pobrana treść ma zły rozmiar (plik może być uszkodzony).";
 const DISK_FULL = "Brak miejsca na dysku. Zwolnij miejsce i spróbuj ponownie.";
+/** Komunikat po przerwaniu paczki. */
+function packProblem(error: unknown): string {
+  if (error instanceof AdminSessionError) return ADMIN_SESSION_MESSAGE;
+  if (error instanceof DamagedPackError) return DAMAGED_PACK;
+  return (error as Error).name === "QuotaExceededError"
+    ? DISK_FULL
+    : PACK_FAILED;
+}
+
 const NO_PICKER =
   "Nie udało się otworzyć okna zapisu. Spróbuj ponownie za chwilę.";
 
@@ -64,6 +80,8 @@ export function useExport({
 }) {
   const [includeUnpublished, setIncludeUnpublished] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** Między kliknięciem paczki a oknem zapisu: sprawdzamy sesję. */
+  const [checking, setChecking] = useState(false);
   const [state, dispatch] = useReducer(exportReducer, INITIAL_EXPORT);
   /** Jedna paczka naraz; ustawiane synchronicznie przy kliknięciu. */
   const running = useRef<AbortController>(null);
@@ -134,7 +152,17 @@ export function useExport({
       missing: pack.missing,
     });
     try {
-      // Okno zapisu musi otworzyć się od razu po kliknięciu.
+      // Wygasła sesja: komunikat zamiast okna zapisu i pustego pliku.
+      setChecking(true);
+      const expired = await isAdminSessionExpired(SESSION_CHECK_MS);
+      setChecking(false);
+      if (signal.aborted) return;
+      if (expired) {
+        dispatch({ type: "start", pack });
+        dispatch({ type: "stopped", message: ADMIN_SESSION_MESSAGE });
+        return;
+      }
+      // Okno zapisu musi otworzyć się tuż po kliknięciu.
       const target = await pickSaveTarget(name);
       if (target === "cancelled" || signal.aborted) return;
       dispatch({ type: "start", pack });
@@ -221,14 +249,10 @@ export function useExport({
       controller.abort();
       dispatch({
         type: "stopped",
-        message:
-          (error as Error).name === "QuotaExceededError"
-            ? DISK_FULL
-            : error instanceof DamagedPackError
-              ? DAMAGED_PACK
-              : PACK_FAILED,
+        message: packProblem(error),
         // Pobranej paczki nie zastępujemy pustą; niepobrana może blokować resztę.
-        canSkip: saved === null,
+        // Przy wygasłej sesji nie ma czego pomijać.
+        canSkip: saved === null && !(error instanceof AdminSessionError),
       });
     } finally {
       if (running.current === controller) running.current = null;
@@ -237,6 +261,7 @@ export function useExport({
 
   return {
     state,
+    checking,
     includeUnpublished,
     setIncludeUnpublished,
     reload,

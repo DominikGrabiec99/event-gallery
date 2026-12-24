@@ -28,6 +28,8 @@ vi.mock("next/headers", () => ({
 
 const api = findRoutes("api/admin");
 const { routes } = api;
+/** Trasy jednego wydarzenia (poza nimi jest tylko sprawdzenie sesji). */
+const eventRoutes = routes.filter((file) => file.startsWith("events/"));
 
 let ctx: Awaited<ReturnType<typeof createTestDb>>;
 let eventId: string;
@@ -82,7 +84,15 @@ describe("trasy API admina", () => {
     expect(state.dbCalls).toBe(0);
   });
 
-  it.each(routes)("%s: odpowiada bez cache", async (file) => {
+  it("sprawdzenie sesji: 204 bez cache", async () => {
+    state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
+    const [session] = await handlers("session/route.ts");
+    const response = await session.call();
+    expect(response.status).toBe(204);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it.each(eventRoutes)("%s: odpowiada bez cache", async (file) => {
     state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     for (const { call } of await handlers(file)) {
       const response = await call();
@@ -91,7 +101,7 @@ describe("trasy API admina", () => {
     }
   });
 
-  it.each(routes)("%s: nieznane wydarzenie to JSON 404", async (file) => {
+  it.each(eventRoutes)("%s: nieznane wydarzenie to JSON 404", async (file) => {
     state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     for (const id of [crypto.randomUUID(), "nie-uuid"]) {
       for (const { call } of await handlers(file, id)) {
@@ -104,7 +114,7 @@ describe("trasy API admina", () => {
     }
   });
 
-  it.each(routes)("%s: usuwane wydarzenie to 404", async (file) => {
+  it.each(eventRoutes)("%s: usuwane wydarzenie to 404", async (file) => {
     state.env = { APP_ENV: "local", ADMIN_DEV_BYPASS: "1" };
     const { id } = await seedEvent(ctx.db, { deletingAt: 1 });
     for (const { call } of await handlers(file, id)) {

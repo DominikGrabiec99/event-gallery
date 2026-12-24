@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { z } from "zod";
+import { actionFailure } from "@/features/admin/session-check";
 import { FieldError, FormError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,8 +36,7 @@ async function save(
   try {
     return await updateSettingsAction(formData);
   } catch (error) {
-    console.error(error);
-    return { formError: SAVE_FAILED };
+    return { formError: await actionFailure(error, SAVE_FAILED) };
   }
 }
 

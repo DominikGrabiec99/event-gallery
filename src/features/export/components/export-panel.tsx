@@ -39,6 +39,7 @@ export function ExportPanel({
 }) {
   const {
     state,
+    checking,
     includeUnpublished,
     setIncludeUnpublished,
     reload,
@@ -53,7 +54,7 @@ export function ExportPanel({
     true,
   );
   const busy = state.active !== null;
-  const blocked = busy || state.refreshing;
+  const blocked = busy || checking || state.refreshing;
   const computer = mode === "zip";
 
   const { maxBytes } = packLimits("zip", limits);

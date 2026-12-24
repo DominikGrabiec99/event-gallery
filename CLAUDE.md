@@ -54,7 +54,7 @@ Zadanie jest skończone dopiero, gdy `npm run check` przechodzi bez błędów.
 - Zmienne środowiska czytaj tylko przez `src/lib/cloudflare/config.ts`. Brak albo literówka zamyka dostęp, nigdy nie włącza trybu lokalnego. `APP_ENV=local` i `STORAGE_DRIVER=local` występują wyłącznie w `.dev.vars` (wzór: `.dev.vars.example`), nigdy w `wrangler.jsonc`.
 - Endpointy `/api/dev-storage/*` działają tylko przy `APP_ENV=local`, `STORAGE_DRIVER=local` i lokalnym adresie.
 - Admin lokalnie bez Cloudflare Access (`ADMIN_DEV_BYPASS=1`, tylko przy `APP_ENV=local` i lokalnym adresie); w produkcji `requireAdmin()` sprawdza podpis tokenu Access.
-- Podpięcie prawdziwego Cloudflare to ostatnia faza planu (Faza 8).
+- Produkcja to wyłącznie `env.production` w `wrangler.jsonc` (`--env production`); główny poziom służy do pracy lokalnej. Wdrożenie: `docs/DEPLOY.md`.
 
 ## Struktura
 
@@ -91,6 +91,7 @@ src/
     wishes/                  # księga gości: formularz, lista, edycja 15 min
     events/                  # tworzenie wydarzeń, tokeny, QR
     admin/                   # moderacja, statystyki, koszt; Server Actions panelu (components/: widoki)
+    cron/                    # nocne sprzątanie (sweep.ts), wołane z worker.ts
   lib/
     db/                      # schema.ts, client.ts, queries/ (współdzielone zapytania; content.ts: usuwanie treści i podbijanie content_revision)
     storage/                 # StorageAdapter, LocalStorageAdapter, R2PresignedStorageAdapter, factory (wybór), klucze obiektów
@@ -105,7 +106,9 @@ src/
   components/guest/          # wspólne komponenty ekranów gościa (GuestNameField)
   components/ui/             # komponenty shadcn/ui (button, input, card, alert-dialog…) + własne małe (field-error, confirm-dialog, status-notice)
   styles/tokens.css
+  worker.ts                  # wejście Workera: OpenNext + nagłówki bezpieczeństwa + cron
 drizzle/                     # migracje
+docs/                        # PLAN.md, DEPLOY.md (wdrożenie krok po kroku)
 tests/
   unit/                      # Vitest (*.test.ts)
   e2e/                       # Playwright (*.spec.ts)
@@ -134,7 +137,10 @@ tests/
 - Eksport to jedyna kopia pamiątek: panel nie może pokazać kompletu, gdy cokolwiek z zakresu nie trafiło do archiwum. Trasy `/api/admin/*` zaczynają się od `requireAdmin()`.
 - Kody QR z wydrukowanej księgi prowadzą na `/e/<slug>-<token>/wishes/<wishId>`: nie zmieniaj tego adresu. W `@page` podawaj wymiary w mm dla formatów innych niż A3–A5 (Chrome nie zna A6).
 - Plik gościa znika z telefonu (IndexedDB) dopiero po potwierdzonym `complete` albo decyzji gościa. Zapis w telefonie nie może opóźniać ani psuć wysyłki, a duplikaty wyklucza serwer przez `clientUploadId`.
-- Treści wydarzenia nigdy nie kasuje automat, tylko organizator w panelu. Usuwanie działa krokami i wyłącznie przy ustawionym `deleting_at`, zawsze w obrębie jednego `event_id`.
+- Treści wydarzenia nigdy nie kasuje automat, tylko organizator w panelu. Nocny cron (`src/features/cron/sweep.ts`) usuwa wyłącznie: wysyłki, które nie dotarły w całości i mają ponad 45 dni, obiekty wydarzeń z listy `deleted_events` oraz stare próby hasła; przy `CRON_MODE` innym niż `delete` tylko liczy. Usuwanie działa krokami i wyłącznie przy ustawionym `deleting_at`, zawsze w obrębie jednego `event_id`.
+- Kod wywoływany z `src/worker.ts` (cron, nagłówki) nie importuje `next/*` ani `getEnv()`.
+- Nowe źródło plików, skryptów albo połączeń wymaga dopisania do CSP w `src/lib/http/security-headers.ts`. Testy e2e importują `test` z `tests/helpers/test.ts`, który wywraca się przy naruszeniu CSP.
+- `/api/admin/*` z przeglądarki wołaj tylko przez `apiFetch` albo `fetchFile`: rozpoznają wygasłą sesję Access. Wygasła sesja przerywa eksport i nigdy nie oznacza plików jako straconych.
 - Zmiana tego, co zapisujemy o gościach, wymaga poprawienia tekstu na stronie prywatności.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.

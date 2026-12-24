@@ -1,9 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "event-gallery",
-  "main": ".open-next/worker.js",
+  // Główny poziom to wyłącznie praca lokalna i testy; produkcja: env.production.
+  "name": "event-gallery-local",
+  // Własny Worker: aplikacja z OpenNext, nagłówki bezpieczeństwa i cron.
+  "main": "src/worker.ts",
+  "alias": { "app-worker": "./.open-next/worker.js" },
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Żadnych bocznych adresów, które omijałyby Cloudflare Access.
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS",
@@ -11,14 +17,14 @@
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
-      "service": "event-gallery",
+      "service": "event-gallery-local",
     },
   ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "event-gallery",
-      // Placeholder do Fazy 8. Lokalnie Wrangler emuluje bazę w .wrangler/.
+      // Lokalnie Wrangler emuluje bazę w .wrangler/; id wskazuje te dane.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "drizzle",
     },
@@ -29,4 +35,62 @@
       "bucket_name": "event-gallery-media",
     },
   ],
+  "env": {
+    // Instrukcja krok po kroku: docs/DEPLOY.md. Wartości w <…> uzupełnij;
+    // dopóki są, aplikacja nie wystartuje (/api/health zwraca 503).
+    "production": {
+      "name": "event-gallery",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "galeria.example.com", "custom_domain": true }],
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "event-gallery",
+        },
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "event-gallery",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "drizzle",
+          "jurisdiction": "eu",
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "event-gallery-media",
+          "jurisdiction": "eu",
+        },
+      ],
+      // Sekretów tu nie ma: `wrangler secret put` (lista niżej).
+      "vars": {
+        "APP_ENV": "production",
+        "STORAGE_DRIVER": "r2",
+        "APP_URL": "https://galeria.example.com",
+        "R2_S3_ENDPOINT": "https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com",
+        "R2_BUCKET_NAME": "event-gallery-media",
+        "ACCESS_TEAM_DOMAIN": "https://<TEAM>.cloudflareaccess.com",
+        "ACCESS_AUD": "<ACCESS_AUD>",
+        // `report` = cron tylko liczy; `delete` po sprawdzeniu logów.
+        "CRON_MODE": "report",
+      },
+      "secrets": {
+        "required": [
+          "R2_ACCESS_KEY_ID",
+          "R2_SECRET_ACCESS_KEY",
+          "UPLOADER_HASH_SECRET",
+        ],
+      },
+      // Raz na dobę (UTC).
+      "triggers": { "crons": ["17 3 * * *"] },
+      // Bez logów wywołań: adresy zawierają token wydarzenia.
+      "observability": {
+        "enabled": true,
+        "logs": { "invocation_logs": false },
+      },
+    },
+  },
 }

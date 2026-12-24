@@ -136,6 +136,15 @@ export function readAppUrl(env: object): string | null {
   return read(appUrlSchemas[readAppEnv(env)], env).APP_URL ?? null;
 }
 
+export type CronMode = "report" | "delete";
+
+/** Kasowanie przez crona włącza tylko dokładne `delete`; reszta to sam raport. */
+export function readCronMode(env: object): CronMode {
+  return (env as { CRON_MODE?: unknown }).CRON_MODE === "delete"
+    ? "delete"
+    : "report";
+}
+
 /** Nazwy wszystkich brakujących albo błędnych zmiennych. */
 export function configProblems(env: object): string[] {
   const readers: ((env: object) => unknown)[] = [

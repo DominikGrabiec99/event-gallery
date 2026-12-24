@@ -1,6 +1,6 @@
-// Zmienne z .dev.vars (lokalnie) albo z konfiguracji i sekretów Workera —
-// `wrangler types` nie generuje ich z wrangler.jsonc. Znaczenie i walidacja:
-// src/lib/cloudflare/config.ts.
+// Zmienne z .dev.vars (lokalnie) albo z konfiguracji i sekretów Workera. Nie
+// wszystkie są w wrangler.jsonc, więc nie każdą wygeneruje `wrangler types`.
+// Znaczenie i walidacja: src/lib/cloudflare/config.ts.
 interface CloudflareEnv {
   /** `local` albo `production`; brak = dostęp zamknięty. */
   APP_ENV?: string;
@@ -16,4 +16,6 @@ interface CloudflareEnv {
   ADMIN_DEV_BYPASS?: string;
   /** Stały publiczny adres do linków i QR, np. http://192.168.0.10:3000. */
   APP_URL?: string;
+  /** `delete` = cron kasuje; inaczej tylko raportuje. */
+  CRON_MODE?: string;
 }

@@ -2,6 +2,7 @@ import { FileSizeError } from "@/features/download/fetch-file";
 import { createUniqueNamer } from "@/features/download/filename";
 import type { LinkSource } from "@/features/download/links";
 import { writeZip } from "@/features/download/zip";
+import { AdminSessionError } from "@/lib/api/admin-session";
 import { isRetryableStatus } from "@/lib/async/retry";
 import type { DownloadFile } from "@/lib/validation/download";
 import type { ExportDownloadFile, LostFile } from "@/lib/validation/export";
@@ -81,7 +82,20 @@ export async function downloadPack({
   let downloaded = 0;
   let completedBytes = 0;
 
+  let expired: AdminSessionError | null = null;
+  /**
+   * Anulowanie i wygasła sesja panelu przerywają całą paczkę (także przy
+   * „Pomiń nieudane”): to nie jest wada plików, więc żaden nie trafia do
+   * straconych. Strumień ZIP w przeglądarce gubi typ błędu, więc sesję
+   * pamiętamy sami.
+   */
+  function rethrowIfAborting(error: unknown) {
+    if (error instanceof AdminSessionError) expired = error;
+    if (signal.aborted || expired) throw error;
+  }
+
   function fail(id: string, error: unknown) {
+    rethrowIfAborting(error);
     const connection = isConnectionFailure(error);
     failures.push({
       id,
@@ -102,7 +116,6 @@ export async function downloadPack({
       try {
         file = await links.resolve(id);
       } catch (error) {
-        if (signal.aborted) throw error;
         fail(id, error);
         continue;
       }
@@ -121,7 +134,7 @@ export async function downloadPack({
     try {
       wishes = await wishesText();
     } catch (error) {
-      if (signal.aborted) throw error;
+      rethrowIfAborting(error);
       wishesFailed = true;
       return;
     }
@@ -179,6 +192,7 @@ export async function downloadPack({
     // Przeszliśmy całą paczkę i nie ma czego zapisać.
     const empty =
       downloaded === 0 && failures.length + missingIds.length === ids.length;
+    if (expired) throw expired;
     if (signal.aborted || !empty) throw error;
     // Zniknięcie wszystkich plików to nie błąd.
     if (!skipFailed && failures.length > 0) {

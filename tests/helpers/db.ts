@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { drizzle } from "drizzle-orm/d1";
 import { getPlatformProxy } from "wrangler";
 import { eventColumns } from "@/features/events/queries";
-import type { Db } from "@/lib/db/client";
-import * as schema from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { createDb, type Db } from "@/lib/db/create";
 import { events, media, wishes } from "@/lib/db/schema";
+import { originalKey, thumbKey } from "@/lib/storage/keys";
 import { LocalStorageAdapter } from "@/lib/storage/local";
 import { MemoryBucket } from "./memory-bucket";
 
@@ -21,8 +21,7 @@ export async function createTestDb() {
       await d1.prepare(statement).run();
     }
   }
-  const db: Db = drizzle(d1, { schema });
-  return { db, dispose: () => platform.dispose() };
+  return { db: createDb(d1), d1, dispose: () => platform.dispose() };
 }
 
 export function createTestStorage() {
@@ -101,4 +100,69 @@ export async function seedWish(
     })
     .returning();
   return record;
+}
+
+/** Rozmiar zapisany w rekordzie z `seedUpload`. */
+export const UPLOAD_SIZE = 4;
+
+/**
+ * Niedokończona wysyłka pod prawdziwymi kluczami, bez `thumbKey` (jak przed
+ * potwierdzeniem); `stored` (bajty oryginału) i `thumb` to to, co dotarło.
+ */
+async function seedUpload(
+  db: Db,
+  bucket: MemoryBucket,
+  eventId: string,
+  {
+    stored = 0,
+    thumb = false,
+    ...overrides
+  }: Partial<typeof media.$inferInsert> & {
+    createdAt: number;
+    stored?: number;
+    thumb?: boolean;
+  },
+) {
+  const id = crypto.randomUUID();
+  const [record] = await db
+    .insert(media)
+    .values({
+      id,
+      eventId,
+      kind: "photo",
+      status: "uploading",
+      originalKey: originalKey(eventId, id, "image/jpeg"),
+      mime: "image/jpeg",
+      sizeBytes: UPLOAD_SIZE,
+      guestId: "gosc",
+      uploaderHash: "hash",
+      ...overrides,
+    })
+    .returning();
+  if (stored) await bucket.put(record.originalKey, new ArrayBuffer(stored));
+  if (thumb) await bucket.put(thumbKey(eventId, id), new ArrayBuffer(1));
+  return record;
+}
+
+async function mediaById(db: Db, id: string) {
+  const [record] = await db.select().from(media).where(eq(media.id, id));
+  return record;
+}
+
+/**
+ * `seedUpload` i `mediaById` związane z bazą pliku testów; `createdAt` to
+ * domyślna data rejestracji.
+ */
+export function uploadSeeder(
+  ctx: { db: Db },
+  bucket: MemoryBucket,
+  createdAt: number,
+) {
+  return {
+    upload: (
+      event: { id: string },
+      overrides: Partial<Parameters<typeof seedUpload>[3]> = {},
+    ) => seedUpload(ctx.db, bucket, event.id, { createdAt, ...overrides }),
+    byId: (id: string) => mediaById(ctx.db, id),
+  };
 }

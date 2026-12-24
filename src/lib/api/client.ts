@@ -1,3 +1,4 @@
+import { AdminSessionError, sessionFetch } from "./admin-session";
 import type { ApiErrorBody } from "./errors";
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -35,11 +36,12 @@ export async function apiFetch<T>(
   } = init;
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await sessionFetch(url, {
       ...requestInit,
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof AdminSessionError) throw error;
     throw new ApiClientError(OFFLINE_MESSAGE, 0);
   }
   if (!response.ok) {

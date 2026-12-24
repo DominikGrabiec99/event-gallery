@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field-error";
 import { StatusNotice } from "@/components/ui/status-notice";
+import { AdminSessionError } from "@/lib/api/admin-session";
 import { saveBlob } from "@/lib/browser/trigger-download";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { fetchWishesText } from "../api-client";
@@ -37,7 +38,8 @@ export function WishesTextButton({
         eventId,
         unpublished,
         new AbortController().signal,
-      ).catch(() => {
+      ).catch((error) => {
+        if (error instanceof AdminSessionError) throw error;
         throw new Error(FAILED);
       });
       saveBlob(blob, `${eventSlug}_wpisy.txt`);
