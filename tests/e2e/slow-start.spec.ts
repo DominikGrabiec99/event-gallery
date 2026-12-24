@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
 import { beforeScripts, fixture, tiles, wishCards } from "../helpers/guest";
 

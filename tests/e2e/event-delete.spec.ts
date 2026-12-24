@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import { createPanelEvent } from "../helpers/admin-events";
 import { openStoringContext } from "../helpers/context";
 import { onlyOn, stubSavePicker } from "../helpers/download";

@@ -2,7 +2,8 @@
  * Aplikacja z presigned adresami na innym originie (atrapa R2): wysyłka,
  * galeria, pobieranie, eksport, księga do druku i wygasłe linki.
  */
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { type Page, type TestInfo } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import { createPanelEvent } from "../helpers/admin-events";
 import { downloadZip, removeSavePicker } from "../helpers/download";
 import { tiles, uploadAsGuest, wishCards, writeWish } from "../helpers/guest";
@@ -22,18 +23,31 @@ const loaded = (page: Page, selector: string) =>
     )
     .toBeGreaterThan(0);
 
+/** `fetchFile` próbuje tyle razy, zanim uzna plik za nieudany. */
+const ATTEMPTS = 3;
+const LINK_LIFETIME_MS = 61 * 60 * 1000;
+
 /**
  * Wygasza linki do oryginałów: żądanie idzie do atrapy z datą sprzed lat, więc
- * to ona odmawia. `once` = tylko pierwsze żądanie o dany plik.
+ * to ona odmawia (jak R2, bez CORS). `aged` = przy pierwszym żądaniu o dany
+ * plik mija godzina (przeglądarka widzi sam błąd sieci, więc rozstrzyga wiek
+ * linku), a odrzucane są wszystkie próby na starym linku.
  */
-async function expireLinks(page: Page, { once = false } = {}) {
+async function expireLinks(page: Page, { aged = false } = {}) {
   const state = { on: true, rejected: 0 };
-  const seen = new Set<string>();
-  await page.route(ORIGINALS, (route) => {
+  const seen = new Map<string, number>();
+  // Przed wczytaniem strony, żeby aplikacja liczyła wiek linków tym zegarem.
+  if (aged) await page.clock.install();
+  await page.route(ORIGINALS, async (route) => {
     const url = new URL(route.request().url());
-    if (!state.on || (once && seen.has(url.pathname))) return route.continue();
-    seen.add(url.pathname);
+    const count = seen.get(url.pathname) ?? 0;
+    if (!state.on || (aged && count >= ATTEMPTS)) return route.continue();
+    seen.set(url.pathname, count + 1);
     state.rejected++;
+    if (aged && count === 0) {
+      const now = await page.evaluate(() => Date.now());
+      await page.clock.setSystemTime(now + LINK_LIFETIME_MS);
+    }
     url.searchParams.set("X-Amz-Date", "20200101T000000Z");
     return route.continue({ url: url.href });
   });
@@ -73,6 +87,11 @@ test("wysyłka, galeria, pobieranie i eksport idą prosto do storage", async ({
     if (request.method() === "PUT") uploads.push(request.url());
   });
   const { guestLink, panel } = await eventWithFiles(page, testInfo, "R2");
+  // Storage jest na innym originie, więc CSP musi go wymieniać.
+  const home = await page.request.get(guestLink);
+  expect(home.headers()["content-security-policy"]).toContain(
+    "connect-src 'self' http://127.0.0.1:3000",
+  );
   expect(uploads.length).toBeGreaterThanOrEqual(FILES.length);
   for (const url of uploads) {
     expect(url.startsWith(STORAGE)).toBe(true);
@@ -186,23 +205,24 @@ test("wygasłe linki w ZIP i eksporcie odnawiają się same", async ({
     "Wygasl ZIP",
   );
 
-  const links = await expireLinks(page, { once: true });
+  const links = await expireLinks(page, { aged: true });
   const downloads = countRequests(page, /\/api\/e\/[^/]+\/downloads$/);
   await selectAll(page, guestLink);
   const zip = await downloadZip(page, "Pobierz ZIP");
   expect(zip.entries).toHaveLength(3);
   await expect(page.getByText("Pobrano paczkę ZIP (3 pliki)")).toBeVisible();
-  expect(links.rejected).toBe(3);
-  // Lista i po jednym odnowieniu na plik.
-  expect(downloads.count).toBe(4);
+  expect(links.rejected).toBe(3 * ATTEMPTS);
+  // Lista i odnowienie pierwszego pliku, a każdy następny: porcja starsza niż
+  // 30 min przed użyciem i odnowienie po odmowie.
+  expect(downloads.count).toBe(6);
 
   await page.unroute(ORIGINALS);
-  const expired = await expireLinks(page, { once: true });
+  const expired = await expireLinks(page, { aged: true });
   const exports = countRequests(page, /\/export\/links$/);
   await page.goto(`${panel}/export`);
   await page.waitForLoadState("networkidle");
   const pack = await downloadZip(page, "Pobierz paczkę 1");
   expect(pack.entries.filter((e) => !e.name.endsWith(".txt"))).toHaveLength(3);
-  expect(expired.rejected).toBe(3);
-  expect(exports.count).toBe(4);
+  expect(expired.rejected).toBe(3 * ATTEMPTS);
+  expect(exports.count).toBe(6);
 });

@@ -3,6 +3,7 @@ import { writeZip } from "@/features/download/zip";
 import { fetchWishesText, type WishesText } from "@/features/export/api-client";
 import { createLinkSource } from "@/features/download/links";
 import { DamagedPackError, downloadPack } from "@/features/export/run-pack";
+import { AdminSessionError } from "@/lib/api/admin-session";
 import { ApiClientError } from "@/lib/api/client";
 import type { ExportDownloadFile } from "@/lib/validation/export";
 import { downloadFile } from "../../helpers/download";
@@ -342,6 +343,99 @@ describe("downloadPack", () => {
       run(["a", "b", "c"], { abort: controller.signal }),
     ).rejects.toThrow();
     expect(saved).toEqual([]);
+  });
+
+  describe("wygasła sesja panelu", () => {
+    const expired = () => new AdminSessionError();
+    const links = (ids: string[], failFrom: number) => {
+      const request = linkRequest();
+      let calls = 0;
+      return createLinkSource({
+        ids,
+        request: async (batch) => {
+          if (++calls >= failFrom) throw expired();
+          return request(batch);
+        },
+      });
+    };
+
+    it.each([false, true])(
+      "przy linkach przerywa paczkę (skipFailed=%s): nic straconego ani zapisanego",
+      async (skipFailed) => {
+        stubFetch(() => new Response(null, { status: 403 }));
+        await expect(
+          downloadPack({
+            // Pierwszy plik: trwała odmowa i sesja przy odnawianiu linku.
+            ids: ["a", "b", "c"],
+            links: links(["a", "b", "c"], 2),
+            name: "a.zip",
+            target: null,
+            signal,
+            skipFailed,
+            onBytes: () => {},
+          }),
+        ).rejects.toBeInstanceOf(AdminSessionError);
+        expect(saved).toEqual([]);
+      },
+    );
+
+    it("po udanych plikach też nie zapisuje paczki", async () => {
+      stubFetch((url) =>
+        url.includes("/c?")
+          ? new Response(null, { status: 403 })
+          : new Response("abc"),
+      );
+      await expect(
+        downloadPack({
+          ids: ["a", "b", "c"],
+          links: links(["a", "b", "c"], 2),
+          name: "a.zip",
+          target: null,
+          signal,
+          skipFailed: true,
+          onBytes: () => {},
+        }),
+      ).rejects.toBeInstanceOf(AdminSessionError);
+      expect(saved).toEqual([]);
+    });
+
+    it.each([false, true])(
+      "przy wpisy.txt przerywa paczkę (skipFailed=%s)",
+      async (skipFailed) => {
+        stubFetch(() => new Response("abc"));
+        await expect(
+          run(["a"], {
+            skipFailed,
+            wishes: async () => {
+              throw expired();
+            },
+          }),
+        ).rejects.toBeInstanceOf(AdminSessionError);
+        expect(saved).toEqual([]);
+      },
+    );
+
+    it("przy zapisie na dysk przerywa też writable", async () => {
+      stubFetch(() => new Response("abc"));
+      const aborted = vi.fn();
+      const closed = vi.fn();
+      const target = {
+        createWritable: async () =>
+          new WritableStream({ abort: aborted, close: closed }),
+      } as unknown as FileSystemFileHandle;
+      await expect(
+        downloadPack({
+          ids: ["a", "b"],
+          links: links(["a", "b"], 1),
+          name: "a.zip",
+          target,
+          signal,
+          onBytes: () => {},
+        }),
+      ).rejects.toBeInstanceOf(AdminSessionError);
+      expect(aborted).toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
+    });
   });
 });
 

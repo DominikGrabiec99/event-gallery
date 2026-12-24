@@ -1,0 +1,7 @@
+# Nagłówki plików statycznych (serwuje je Cloudflare, z pominięciem Workera).
+# Odpowiedzi aplikacji: src/lib/http/security-headers.ts.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable

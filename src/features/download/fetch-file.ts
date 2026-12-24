@@ -1,3 +1,4 @@
+import { AdminSessionError, sessionFetch } from "@/lib/api/admin-session";
 import {
   isRetryableStatus,
   retryWithBackoff,
@@ -15,8 +16,9 @@ export class FileFetchError extends Error {
   }
 }
 
-/** Błędy odczytu treści też ponawiamy; 403/404 nie. */
+/** Błędy odczytu treści też ponawiamy; 403/404 i wygasłej sesji nie. */
 function isRetryable(error: unknown): boolean {
+  if (error instanceof AdminSessionError) return false;
   return !(error instanceof FileFetchError) || isRetryableStatus(error.status);
 }
 
@@ -62,13 +64,14 @@ async function openResponse(
   try {
     signal.throwIfAborted();
     // `no-store`: Chrome potrafi oddać z pamięci odpowiedź dla <img> bez CORS.
-    response = await fetch(url, {
+    response = await sessionFetch(url, {
       signal: controller.signal,
       cache: "no-store",
     });
-  } catch {
+  } catch (error) {
     done();
     signal.throwIfAborted();
+    if (error instanceof AdminSessionError) throw error;
     throw new FileFetchError(0);
   }
   if (!response.ok || !response.body) {

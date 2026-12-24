@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { z } from "zod";
 import { callAction } from "@/features/admin/call-action";
+import { actionFailure } from "@/features/admin/session-check";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FieldError, FormError } from "@/components/ui/field-error";
@@ -46,8 +47,7 @@ export function PasswordSettings({
       if (result.saved) setPassword("");
       return result;
     } catch (error) {
-      console.error(error);
-      return { formError: SAVE_FAILED };
+      return { formError: await actionFailure(error, SAVE_FAILED) };
     }
   }
 

@@ -8,6 +8,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { FormError } from "@/components/ui/field-error";
+import { SessionLink } from "@/components/ui/session-link";
 
 function RetryButton({
   onRetry,
@@ -40,6 +41,7 @@ export function LoadError({
         <EmptyDescription>{message}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
+        <SessionLink message={message} />
         <RetryButton onRetry={onRetry} />
       </EmptyContent>
     </Empty>

@@ -8,6 +8,7 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
+import { watchCsp } from "./test";
 
 /**
  * Kontekst, w którym przeglądarka zapisuje pliki w IndexedDB: WebKit w zwykłym
@@ -27,6 +28,8 @@ export async function openStoringContext(
   const context = profile
     ? await webkit.launchPersistentContext(profile, options)
     : await browser.newContext(options);
+  // Konteksty z `newContext` obserwuje już fixture.
+  if (profile) watchCsp(context);
   context.on("page", acceptDialogs);
   context.pages().forEach(acceptDialogs);
   return {

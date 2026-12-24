@@ -101,3 +101,14 @@ export async function openLimits(
 ) {
   await page.locator("summary", { hasText: section }).click();
 }
+
+/** Tak Access odpowiada po wygaśnięciu sesji: logowanie na innej domenie. */
+export const ACCESS_LOGIN_REDIRECT = {
+  status: 302,
+  headers: {
+    location: "https://team.cloudflareaccess.com/cdn-cgi/access/login",
+  },
+};
+
+export const SESSION_EXPIRED =
+  "Sesja wygasła. Zaloguj się w nowej karcie i spróbuj ponownie.";

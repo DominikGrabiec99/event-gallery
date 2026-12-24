@@ -1,5 +1,5 @@
 /** Limit nieudanych prób wpisania hasła wydarzenia. */
-import { and, eq, gt, lte, sql } from "drizzle-orm";
+import { and, count, eq, gt, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { passwordAttempts } from "@/lib/db/schema";
 
@@ -13,6 +13,32 @@ export const ATTEMPT_LIMITS = {
   event: { max: 500, windowMs: HOUR_MS },
 } as const;
 
+/** Próby starsze niż godzina nie liczą się do żadnego limitu. */
+const expiredAttempts = (now: number) =>
+  lte(passwordAttempts.createdAt, now - HOUR_MS);
+
+export async function countExpiredAttempts(
+  db: Db,
+  now: number,
+): Promise<number> {
+  const [row] = await db
+    .select({ count: count() })
+    .from(passwordAttempts)
+    .where(expiredAttempts(now));
+  return row.count;
+}
+
+export async function deleteExpiredAttempts(
+  db: Db,
+  now: number,
+): Promise<number> {
+  const removed = await db
+    .delete(passwordAttempts)
+    .where(expiredAttempts(now))
+    .returning({ id: passwordAttempts.id });
+  return removed.length;
+}
+
 /**
  * Zapisuje próbę przed sprawdzeniem hasła. Liczenie i zapis to jedno
  * polecenie SQL, więc równoległe żądania nie przeskoczą limitu.
@@ -24,9 +50,7 @@ export async function reserveAttempt(
   networkHash: string,
   now: number,
 ): Promise<string | null> {
-  await db
-    .delete(passwordAttempts)
-    .where(lte(passwordAttempts.createdAt, now - HOUR_MS));
+  await deleteExpiredAttempts(db, now);
 
   const recent = (
     column:

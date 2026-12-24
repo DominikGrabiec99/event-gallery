@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv --strict-vars=false cloudflare-env.d.ts",
     "knip": "knip",
     "dupes": "jscpd",
     "check": "npm run lint && npm run typecheck && npm run test && npm run knip && npm run dupes"

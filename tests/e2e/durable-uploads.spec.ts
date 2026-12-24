@@ -1,10 +1,10 @@
 import {
   test as base,
-  expect,
   type BrowserContext,
   type Page,
   type Route,
 } from "@playwright/test";
+import { expect } from "../helpers/test";
 import {
   createPanelEvent,
   saveSettings,

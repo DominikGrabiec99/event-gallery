@@ -114,7 +114,8 @@ export function readUploaderHashSecret(env: object): string {
 
 const accessSchema = z.object({
   ACCESS_TEAM_DOMAIN: origin(HTTPS, ".cloudflareaccess.com"),
-  ACCESS_AUD: z.string().min(1),
+  // Bez nieuzupełnionego `<ACCESS_AUD>` z wrangler.jsonc.
+  ACCESS_AUD: z.string().regex(/^[\w-]+$/),
 });
 
 /** Cloudflare Access; wymagane zawsze, gdy nie działa lokalny bypass. */
@@ -134,6 +135,15 @@ const appUrlSchemas = {
 /** Stały publiczny adres; null tylko lokalnie (adres bierzemy z żądania). */
 export function readAppUrl(env: object): string | null {
   return read(appUrlSchemas[readAppEnv(env)], env).APP_URL ?? null;
+}
+
+export type CronMode = "report" | "delete";
+
+/** Kasowanie przez crona włącza tylko dokładne `delete`; reszta to sam raport. */
+export function readCronMode(env: object): CronMode {
+  return (env as { CRON_MODE?: unknown }).CRON_MODE === "delete"
+    ? "delete"
+    : "report";
 }
 
 /** Nazwy wszystkich brakujących albo błędnych zmiennych. */

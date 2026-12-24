@@ -15,6 +15,7 @@ import {
   type UploadTargetsResponse,
 } from "@/lib/validation/media";
 import { uploadLimits } from "@/lib/validation/limits";
+import { findArrivedUpload } from "./arrived";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -212,21 +213,6 @@ function uploadIncomplete(): Response {
     "UPLOAD_INCOMPLETE",
     "Plik nie dotarł w całości. Spróbuj wysłać go ponownie.",
   );
-}
-
-/**
- * Czy oryginał dotarł w całości, a jeśli tak, to pod jakim kluczem leży
- * miniatura (null = nie ma). null = pliku nie ma albo jest ucięty.
- */
-export async function findArrivedUpload(
-  storage: StorageAdapter,
-  record: MediaRecord,
-): Promise<{ thumbKey: string | null } | null> {
-  const stored = await storage.head(record.originalKey);
-  if (!stored || stored.sizeBytes !== record.sizeBytes) return null;
-  const thumb = thumbKey(record.eventId, record.id);
-  const hasThumb = (await storage.head(thumb)) !== null;
-  return { thumbKey: hasThumb ? thumb : null };
 }
 
 /**

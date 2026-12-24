@@ -80,6 +80,16 @@ export type EventRecord = Omit<
   limits: EventLimits;
 };
 
+/**
+ * Id usuniętych wydarzeń (zapis w tej samej transakcji co usunięcie). Tylko
+ * z tej listy cron kasuje obiekty, które dotarły po usunięciu, więc pusta albo
+ * obca baza nie ruszy plików w buckecie.
+ */
+export const deletedEvents = sqliteTable("deleted_events", {
+  eventId: text("event_id").primaryKey(),
+  deletedAt: integer("deleted_at").notNull(),
+});
+
 /** Próby wpisania hasła wydarzenia (tylko do limitu; wpisy żyją najwyżej 1 h). */
 export const passwordAttempts = sqliteTable(
   "password_attempts",

@@ -102,6 +102,14 @@ export function PrivacyView({
           </ul>
         </Section>
 
+        <Section title="Gdzie są pliki">
+          <p>
+            Zdjęcia, filmy, życzenia i pozostałe dane zapisujemy na serwerach
+            Cloudflare w Unii Europejskiej. Cloudflare obsługuje połączenie ze
+            stroną, więc widzi adres Twojej sieci.
+          </p>
+        </Section>
+
         <Section title="Co zostaje w Twoim telefonie">
           <p>
             Imię, numer przeglądarki, niedokończone życzenia i niewysłane pliki.
@@ -125,8 +133,9 @@ export function PrivacyView({
         <Section title="Jak długo">
           <p>
             Organizator planuje trzymać pliki przez{" "}
-            {formatMonthCount(notice.retentionMonths)} po wydarzeniu. Usuwa je
-            sam, nic nie kasuje się na serwerze automatycznie.
+            {formatMonthCount(notice.retentionMonths)} po wydarzeniu i usuwa je
+            sam. Zdjęć, filmów i życzeń nie kasujemy automatycznie. Wysyłki,
+            które nie dotarły w całości, usuwamy po 45 dniach.
           </p>
         </Section>
 

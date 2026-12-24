@@ -1,7 +1,11 @@
-import { expect, test } from "@playwright/test";
+import type { Route } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import {
+  ACCESS_LOGIN_REDIRECT,
   createEventViaForm,
+  createPanelEvent,
   fillEventName,
+  SESSION_EXPIRED,
   uniqueEventName,
 } from "../helpers/admin-events";
 
@@ -111,4 +115,61 @@ test("nieznany link gościa pokazuje komunikat o nieaktualnym linku", async ({
   await expect(
     page.getByRole("heading", { name: "Ten link jest nieaktualny" }),
   ).toBeVisible();
+});
+
+test("błąd zapisu w panelu: wygasła sesja i brak internetu to różne komunikaty", async ({
+  page,
+  browserName,
+}, testInfo) => {
+  const { panel } = await createPanelEvent(page, testInfo, "Sesja zapisu");
+  const actions = (route: Route) =>
+    route.request().method() === "POST" ? route.abort() : route.fallback();
+  const expired = page.getByRole("alert").filter({ hasText: SESSION_EXPIRED });
+
+  await page.goto(`${panel}/settings`);
+  await page.waitForLoadState("networkidle");
+  await page.route("**/admin/**", actions);
+  const save = page.getByRole("button", { name: "Zapisz ustawienia" });
+
+  // Sesja ważna (albo nie da się sprawdzić): to kłopot z internetem.
+  await save.click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Sprawdź internet" }),
+  ).toBeVisible();
+
+  await page.route("**/api/admin/session", (route) =>
+    // Playwright na WebKit nie umie podstawić przekierowania.
+    route.fulfill(
+      browserName === "webkit" ? { status: 401 } : ACCESS_LOGIN_REDIRECT,
+    ),
+  );
+  await save.click();
+  await expect(expired).toBeVisible();
+  await expect(
+    expired.getByRole("link", { name: "Zaloguj się w nowej karcie" }),
+  ).toHaveAttribute("target", "_blank");
+
+  await page.getByLabel(/Hasło dla gości/).fill("tajne hasło");
+  await page.getByRole("button", { name: "Ustaw hasło" }).click();
+  await expect(expired).toHaveCount(2);
+
+  // Okno nowego linku zostaje otwarte z komunikatem.
+  await page.unroute("**/admin/**", actions);
+  await page.goto(`${panel}/share`);
+  await page.waitForLoadState("networkidle");
+  await page.route("**/admin/**", actions);
+  await page.getByRole("button", { name: "Wygeneruj nowy link" }).click();
+  await page.getByRole("button", { name: "Tak, nowy link" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText(SESSION_EXPIRED);
+
+  // Formularz nowego wydarzenia zostaje wypełniony.
+  await page.unroute("**/admin/**", actions);
+  await page.goto("/admin/events/new");
+  await fillEventName(page, "Po sesji");
+  await page.route("**/admin/**", actions);
+  await page.getByRole("button", { name: "Utwórz i aktywuj" }).click();
+  await expect(expired).toBeVisible();
+  await expect(page.getByLabel("Nazwa wyświetlana gościom")).toHaveValue(
+    "Po sesji",
+  );
 });

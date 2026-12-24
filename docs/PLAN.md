@@ -361,7 +361,7 @@ Znane ograniczenie: hasło nie chroni samych, wcześniej wydanych adresów plik�
 
 Znane ograniczenie limitu prób: po 60 błędnych próbach z jednej sieci (np. Wi-Fi sali) przez 15 minut także dobre hasło jest tam odrzucane. Goście już wpuszczeni działają dalej.
 
-Stare próby nie są czyszczone w tle: wpisy starsze niż 1 h znikają dopiero przy następnej próbie wpisania hasła.
+Wpisy starsze niż 1 h znikają przy następnej próbie wpisania hasła i przy nocnym cronie.
 
 ### Faza 6a — Limity w ustawieniach
 
@@ -471,15 +471,15 @@ Ograniczenie: przy tekście 200% przyklejony dolny pasek zajmuje dużą część
 **Blokuje deploy** (bez tego nie wystawiamy aplikacji):
 
 - [x] `requireAdmin()` weryfikuje JWT Cloudflare Access: podpis, `aud`, `iss`, `exp` (sam nagłówek da się podrobić, a panel usuwa pliki i wpisy)
-- [ ] `ADMIN_DEV_BYPASS` nieustawione w produkcji (od 8a i tak bez skutku przy `APP_ENV=production`)
-- [ ] Panelu nie da się otworzyć z pominięciem Access (adres `workers.dev`, podglądy wersji): wyłączyć je albo objąć Access
+- [x] `ADMIN_DEV_BYPASS` nieustawione w produkcji (nie ma go w `env.production`; i tak bez skutku przy `APP_ENV=production`)
+- [x] Panelu nie da się otworzyć z pominięciem Access: `workers_dev` i `preview_urls` wyłączone (potwierdzić po deployu, `docs/DEPLOY.md` krok 13)
 - [x] `getStorageDriver()` rzuca błąd przy nieznanej wartości; produkcja przyjmuje tylko `STORAGE_DRIVER=r2`, a `/api/dev-storage/*` zwraca tam 404 (zmienna zniknęła z `wrangler.jsonc`)
 - [ ] Region UE dla bucketu R2 i bazy D1 (wybierany przy tworzeniu)
 - [x] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter; presigned PUT z krótką ważnością
 - [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share, ZIP i eksporcie w panelu), z odsłoniętym `Content-Length`. Sprawdzić na prawdziwym buckecie paczkę z kilkuset plików i link starszy niż 1 h (R2 musi odpowiedzieć 403 z nagłówkami CORS, inaczej przeglądarka widzi błąd sieci)
 - [x] Skrót IP do limitu wysyłek (`media.uploader_hash`) i limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
 - [x] Świeże linki do plików po wygaśnięciu presigned URL: galeria, podgląd, strona wpisu, ZIP, Web Share i eksport
-- [ ] Wygaśnięcie sesji Access w trakcie eksportu: `fetch` do `/api/admin/*` dostaje przekierowanie na logowanie w innej domenie i wygląda to jak brak sieci. Wykryć (`redirect: "manual"` → `opaqueredirect`), pokazać „Sesja wygasła, odśwież stronę i zaloguj się”; sesja co najmniej na czas eksportu
+- [x] Wygaśnięcie sesji Access w trakcie eksportu: wykrywane (`redirect: "manual"`), paczka przerwana bez strat, logowanie w nowej karcie (Faza 8a-B); sesja 24 h w instrukcji
 
 **Pozostałe:**
 
@@ -491,8 +491,9 @@ Ograniczenie: przy tekście 200% przyklejony dolny pasek zajmuje dużą część
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
 - [ ] Domena, Cloudflare Access na `/admin*` i `/api/admin*`
 - [ ] Alert budżetowy, logi Workers
-- [ ] Cron: sprzątanie (`cleanupEventStep`) i usuwanie obiektów spod `events/<id>/`, gdy wydarzenia już nie ma (spóźniona wysyłka po usunięciu)
-- [ ] Strona prywatności: dopisać dostawcę i region przechowywania; sprawdzić, że Cloudflare nie dokłada ciasteczek ani analityki
+- [x] Cron: stare niedokończone wysyłki i obiekty po usuniętych wydarzeniach (Faza 8a-B; `CRON_MODE=delete` włączyć po sprawdzeniu logów)
+- [x] Strona prywatności: dostawca i region przechowywania (Faza 8a-B)
+- [ ] Sprawdzić na domenie, że Cloudflare nie dokłada ciasteczek ani analityki
 - [ ] Pilot na mniejszym wydarzeniu, lista poprawek
 - [ ] Test zasięgu i Wi-Fi na sali przed weselem
 
@@ -510,24 +511,32 @@ Ograniczenie: przy tekście 200% przyklejony dolny pasek zajmuje dużą część
 
 Ograniczenie: nagłówek `host` ustala klient, więc w trybie lokalnym chroni bypass tylko przed wystawieniem pod publicznym adresem (np. tunel). Nie wystawiaj serwera deweloperskiego tunelem, który przepisuje `host` na `localhost`. Produkcję zamyka samo `APP_ENV=production`.
 
-#### Faza 8a, część B — praca w produkcji (do zrobienia)
+#### Faza 8a, część B — praca w produkcji
 
-- [ ] Wygaśnięcie sesji Access: wspólny fetch (`redirect: "manual"`), eksport przerywa paczkę, komunikat z linkiem do logowania
-- [ ] Cron (`src/worker.ts`): ratowanie i usuwanie starych wysyłek, obiekty usuniętych wydarzeń (`deleted_events`), próby hasła; `CRON_MODE=report` domyślnie
-- [ ] `wrangler.jsonc`: `env.production` (UE, sekrety, cron, logi bez adresów), `workers_dev` i `preview_urls` wyłączone, `r2-cors.json`
-- [ ] Nagłówki bezpieczeństwa (CSP z R2) w Workerze i `public/_headers`
-- [ ] `docs/DEPLOY.md`
-- [ ] Strona prywatności: Cloudflare, UE, niepełne wysyłki usuwane po 45 dniach
+- [x] Wygaśnięcie sesji Access: wspólny fetch (`redirect: "manual"`), eksport przerywa paczkę, komunikat z linkiem do logowania
+- [x] Cron (`src/worker.ts`): ratowanie i usuwanie starych wysyłek, obiekty usuniętych wydarzeń (`deleted_events`), próby hasła; `CRON_MODE=report` domyślnie
+- [x] `wrangler.jsonc`: `env.production` (UE, sekrety, cron, logi bez adresów), `workers_dev` i `preview_urls` wyłączone, `r2-cors.json`
+- [x] Nagłówki bezpieczeństwa (CSP z R2) w Workerze i `public/_headers`
+- [x] `docs/DEPLOY.md`
+- [x] Strona prywatności: Cloudflare, UE, niepełne wysyłki usuwane po 45 dniach
+
+**Cron.** Raz na dobę: wysyłka `uploading` starsza niż 45 dni trafia do akceptacji (dotarła w całości) albo jest usuwana; obiekty wydarzeń z `deleted_events` (po 24 h) są kasowane, a id znika z listy po 7 dniach przy pustym prefiksie; próby hasła starsze niż godzina są usuwane. Jeden przebieg: 50 wysyłek, 20 wydarzeń, 1000 obiektów. Nie rusza plików `pending`, `visible`, `hidden`, `failed`, wpisów, wydarzeń w trakcie usuwania ani kluczy spoza listy. Kod bez `next/*` i `getEnv()` (test `tests/unit/cron/imports.test.ts`).
+
+**Nagłówki.** Nowe źródło plików lub połączeń wymaga dopisania do CSP (`src/lib/http/security-headers.ts`); testy e2e nie przechodzą przy naruszeniu CSP w konsoli (na buildzie Workers).
+
+**Sesja panelu.** Przeglądarka woła `/api/admin/*` tylko przez `apiFetch` i `fetchFile`.
 
 #### [8b] Do sprawdzenia na prawdziwym koncie
 
 - [ ] czy R2 egzekwuje podpisaną długość przy PUT (`complete` i tak porównuje rozmiar przez HEAD)
 - [ ] `If-None-Match: *` przeciw podmianie przyjętego pliku starym adresem PUT (ważnym do 15 min)
 - [ ] czy długa wysyłka rozpoczęta przed wygaśnięciem adresu PUT dochodzi do końca
-- [ ] czy odmowa 403 z R2 ma nagłówki CORS (bez nich przeglądarka widzi błąd sieci i odnawia link dopiero po 30 min)
+- [x] odmowa 403 z R2 nie ma nagłówków CORS (dokumentacja): przeglądarka widzi błąd sieci i odnawia link starszy niż 30 min; atrapa i testy e2e to odwzorowują
 - [ ] pobieranie z innej domeny w Safari na iOS (ukryta ramka zamiast `<a download>`)
 - [ ] kilkanaście dużych filmów pobieranych „po kolei” na wolnym łączu (odmowa w ukrytej ramce jest niewidoczna)
-- [ ] czas CPU logowania hasłem i podpisywania stron list; rozmiar paczki Workera
+- [ ] czas CPU logowania hasłem i podpisywania stron list; rozmiar paczki Workera na koncie (dry-run: ok. 1,7 MB po kompresji)
+- [ ] czy ścieżki `admin` i `api/admin` w Access obejmują podstrony; jak Access odpowiada `fetch` po wygaśnięciu sesji
+- [ ] pierwszy `opennextjs-cloudflare deploy --env production` i uruchomienie crona (logi)
 
 **Na prawdziwych telefonach:**
 

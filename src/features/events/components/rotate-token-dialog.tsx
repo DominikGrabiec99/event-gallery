@@ -14,16 +14,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { ActionForm } from "@/features/admin/components/action-form";
 import { rotateTokenAction } from "../actions";
 
 export function RotateTokenDialog({ eventId }: { eventId: string }) {
   const [open, setOpen] = useState(false);
-
-  // Dialog zamykamy dopiero po zakończeniu akcji, żeby przycisk pokazał stan „w trakcie”.
-  async function rotate(formData: FormData) {
-    await rotateTokenAction(formData);
-    setOpen(false);
-  }
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
@@ -42,7 +37,8 @@ export function RotateTokenDialog({ eventId }: { eventId: string }) {
             linku albo nowych kodów.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <form action={rotate}>
+        {/* Zamykamy dopiero po sukcesie, żeby było widać „w trakcie” i błąd. */}
+        <ActionForm action={rotateTokenAction} onDone={() => setOpen(false)}>
           <input type="hidden" name="id" value={eventId} />
           <AlertDialogFooter>
             <AlertDialogCancel>Anuluj</AlertDialogCancel>
@@ -50,7 +46,7 @@ export function RotateTokenDialog({ eventId }: { eventId: string }) {
               Tak, nowy link
             </SubmitButton>
           </AlertDialogFooter>
-        </form>
+        </ActionForm>
       </AlertDialogContent>
     </AlertDialog>
   );

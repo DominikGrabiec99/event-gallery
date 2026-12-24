@@ -1,11 +1,13 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupEventStep, countLeftovers } from "@/features/admin/cleanup";
-import { media, wishes } from "@/lib/db/schema";
-import { originalKey, thumbKey } from "@/lib/storage/keys";
+import { wishes } from "@/lib/db/schema";
+import { thumbKey } from "@/lib/storage/keys";
 import {
   createTestStorage,
   seedEvent,
+  UPLOAD_SIZE,
+  uploadSeeder,
   seedWish,
   type SeededEvent,
 } from "../../helpers/db";
@@ -19,46 +21,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
 const OLD = NOW - 46 * DAY;
 const RECENT = NOW - 44 * DAY;
-const SIZE = 4;
+const SIZE = UPLOAD_SIZE;
 
-/**
- * Rekord bez `thumbKey` (jak przed potwierdzeniem); `stored` i `thumb` to
- * obiekty, które dotarły do storage.
- */
-async function seedUpload(
-  event: SeededEvent,
-  {
-    stored = 0,
-    thumb = false,
-    ...overrides
-  }: Partial<typeof media.$inferInsert> & {
-    stored?: number;
-    thumb?: boolean;
-  } = {},
-) {
-  const id = crypto.randomUUID();
-  const [record] = await ctx.db
-    .insert(media)
-    .values({
-      id,
-      eventId: event.id,
-      kind: "photo",
-      status: "uploading",
-      originalKey: originalKey(event.id, id, "image/jpeg"),
-      mime: "image/jpeg",
-      sizeBytes: SIZE,
-      guestId: "gosc",
-      uploaderHash: "hash",
-      createdAt: OLD,
-      ...overrides,
-    })
-    .returning();
-  if (stored) await bucket.put(record.originalKey, new ArrayBuffer(stored));
-  if (thumb) {
-    await bucket.put(thumbKey(event.id, id), new ArrayBuffer(1));
-  }
-  return record;
-}
+const { upload, byId } = uploadSeeder(ctx, bucket, OLD);
 
 const seedDraft = (event: SeededEvent, createdAt = OLD) =>
   seedWish(ctx.db, event.id, {
@@ -67,8 +32,6 @@ const seedDraft = (event: SeededEvent, createdAt = OLD) =>
     createdAt,
   });
 
-const mediaById = async (id: string) =>
-  (await ctx.db.select().from(media).where(eq(media.id, id)))[0];
 const wishById = async (id: string) =>
   (await ctx.db.select().from(wishes).where(eq(wishes.id, id)))[0];
 
@@ -77,13 +40,13 @@ const run = (event: SeededEvent, options: { recover?: boolean } = {}) =>
 
 it("kasuje niedokończone po 45 dniach razem z miniaturą bez thumbKey", async () => {
   const event = await seedEvent(ctx.db);
-  const partial = await seedUpload(event, { stored: SIZE - 1, thumb: true });
-  const empty = await seedUpload(event, { thumb: true });
-  const replaced = await seedUpload(event, { status: "failed", stored: SIZE });
-  const fresh = await seedUpload(event, { createdAt: RECENT, thumb: true });
+  const partial = await upload(event, { stored: SIZE - 1, thumb: true });
+  const empty = await upload(event, { thumb: true });
+  const replaced = await upload(event, { status: "failed", stored: SIZE });
+  const fresh = await upload(event, { createdAt: RECENT, thumb: true });
   const kept = [];
   for (const status of ["visible", "pending", "hidden"] as const) {
-    kept.push(await seedUpload(event, { status, stored: SIZE }));
+    kept.push(await upload(event, { status, stored: SIZE }));
   }
   expect(await countLeftovers(ctx.db, event.id, NOW)).toEqual({
     files: 3,
@@ -99,26 +62,26 @@ it("kasuje niedokończone po 45 dniach razem z miniaturą bez thumbKey", async (
   });
 
   for (const record of [partial, empty, replaced]) {
-    expect(await mediaById(record.id)).toBeUndefined();
+    expect(await byId(record.id)).toBeUndefined();
   }
   expect([...bucket.objects.keys()].sort()).toEqual(
     [thumbKey(event.id, fresh.id), ...kept.map((r) => r.originalKey)].sort(),
   );
   for (const record of [fresh, ...kept]) {
-    expect(await mediaById(record.id)).toMatchObject({ status: record.status });
+    expect(await byId(record.id)).toMatchObject({ status: record.status });
   }
 });
 
 it("plik, który dotarł w całości, trafia do akceptacji zamiast zniknąć", async () => {
   const event = await seedEvent(ctx.db);
-  const arrived = await seedUpload(event, { stored: SIZE, thumb: true });
+  const arrived = await upload(event, { stored: SIZE, thumb: true });
 
   expect(await run(event)).toMatchObject({
     removed: 0,
     filesToApproval: 1,
     done: true,
   });
-  expect(await mediaById(arrived.id)).toMatchObject({
+  expect(await byId(arrived.id)).toMatchObject({
     status: "pending",
     publishedAt: OLD,
     thumbKey: thumbKey(event.id, arrived.id),
@@ -131,7 +94,7 @@ describe("wpisy-szkice", () => {
     const event = await seedEvent(ctx.db);
     const old = await seedDraft(event);
     const fresh = await seedDraft(event, RECENT);
-    const partial = await seedUpload(event, { wishId: old.id, stored: 1 });
+    const partial = await upload(event, { wishId: old.id, stored: 1 });
 
     expect(await run(event)).toMatchObject({
       removed: 1,
@@ -144,7 +107,7 @@ describe("wpisy-szkice", () => {
       body: old.body,
     });
     expect((await wishById(fresh.id)).status).toBe("draft");
-    expect(await mediaById(partial.id)).toBeUndefined();
+    expect(await byId(partial.id)).toBeUndefined();
   });
 
   it.each([
@@ -159,7 +122,7 @@ describe("wpisy-szkice", () => {
       const event = await seedEvent(ctx.db, { requireApproval });
       // Bez limitu wieku: publikacja po prostu nie doszła.
       const wish = await seedDraft(event, NOW);
-      await seedUpload(event, {
+      await upload(event, {
         wishId: wish.id,
         status: attachment,
         createdAt: NOW,
@@ -177,7 +140,7 @@ describe("wpisy-szkice", () => {
   it("uratowany załącznik publikuje swój szkic do akceptacji", async () => {
     const event = await seedEvent(ctx.db);
     const wish = await seedDraft(event);
-    const file = await seedUpload(event, { wishId: wish.id, stored: SIZE });
+    const file = await upload(event, { wishId: wish.id, stored: SIZE });
 
     expect(await run(event)).toMatchObject({
       wishesToApproval: 1,
@@ -185,15 +148,15 @@ describe("wpisy-szkice", () => {
       done: true,
     });
     expect((await wishById(wish.id)).status).toBe("pending");
-    expect((await mediaById(file.id)).status).toBe("pending");
+    expect((await byId(file.id)).status).toBe("pending");
   });
 
   it("przy widocznym wpisie uratowany plik zostaje ukryty", async () => {
     const event = await seedEvent(ctx.db);
     const wish = await seedWish(ctx.db, event.id);
-    const file = await seedUpload(event, { wishId: wish.id, stored: SIZE });
+    const file = await upload(event, { wishId: wish.id, stored: SIZE });
     await run(event);
-    expect((await mediaById(file.id)).status).toBe("hidden");
+    expect((await byId(file.id)).status).toBe("hidden");
     expect((await wishById(wish.id)).status).toBe("visible");
   });
 });
@@ -201,24 +164,24 @@ describe("wpisy-szkice", () => {
 it("duże sprzątanie idzie porcjami i nie rusza sąsiada ani rewizji", async () => {
   const event = await seedEvent(ctx.db);
   const neighbour = await seedEvent(ctx.db);
-  const other = await seedUpload(neighbour, { stored: 1 });
-  for (let i = 0; i < 21; i++) await seedUpload(event);
+  const other = await upload(neighbour, { stored: 1 });
+  for (let i = 0; i < 21; i++) await upload(event);
 
   expect(await run(event)).toMatchObject({ removed: 20, done: false });
   expect(await run(event)).toMatchObject({ removed: 1, done: true });
-  expect(await mediaById(other.id)).toBeDefined();
+  expect(await byId(other.id)).toBeDefined();
   expect(bucket.objects.size).toBe(1);
 });
 
 it("błąd storage: rekordy zostają do ponowienia", async () => {
   const event = await seedEvent(ctx.db);
-  const file = await seedUpload(event, { stored: 1 });
+  const file = await upload(event, { stored: 1 });
   const spies = [
     vi.spyOn(bucket, "delete").mockRejectedValueOnce(new Error("R2")),
     vi.spyOn(console, "error").mockImplementation(() => {}),
   ];
   await expect(run(event)).rejects.toThrow("cleanup");
-  expect(await mediaById(file.id)).toBeDefined();
+  expect(await byId(file.id)).toBeDefined();
   spies.forEach((spy) => spy.mockRestore());
   expect(await run(event)).toMatchObject({ removed: 1, done: true });
 });
@@ -226,17 +189,17 @@ it("błąd storage: rekordy zostają do ponowienia", async () => {
 describe("ratunek przed usunięciem", () => {
   it("ratuje świeże kompletne pliki i szkice, niczego nie kasując", async () => {
     const event = await seedEvent(ctx.db, { requireApproval: false });
-    const fresh = await seedUpload(event, { stored: SIZE, createdAt: NOW });
-    const running = await seedUpload(event, { stored: 1, createdAt: NOW });
-    const oldPartial = await seedUpload(event, { stored: 1 });
-    const replaced = await seedUpload(event, {
+    const fresh = await upload(event, { stored: SIZE, createdAt: NOW });
+    const running = await upload(event, { stored: 1, createdAt: NOW });
+    const oldPartial = await upload(event, { stored: 1 });
+    const replaced = await upload(event, {
       status: "failed",
       stored: SIZE,
     });
     const written = await seedDraft(event, NOW - 2 * 60 * 60 * 1000);
     const writing = await seedDraft(event, NOW);
     const attached = await seedDraft(event, NOW);
-    await seedUpload(event, {
+    await upload(event, {
       wishId: attached.id,
       stored: SIZE,
       createdAt: NOW,
@@ -250,9 +213,9 @@ describe("ratunek przed usunięciem", () => {
       done: true,
     });
 
-    expect((await mediaById(fresh.id)).status).toBe("pending");
+    expect((await byId(fresh.id)).status).toBe("pending");
     for (const record of [running, oldPartial, replaced]) {
-      expect((await mediaById(record.id)).status).toBe(record.status);
+      expect((await byId(record.id)).status).toBe(record.status);
     }
     expect((await wishById(written.id)).status).toBe("pending");
     expect((await wishById(attached.id)).status).toBe("pending");
@@ -262,7 +225,7 @@ describe("ratunek przed usunięciem", () => {
   it("idzie dalej mimo wysyłek, których nie da się uratować", async () => {
     const event = await seedEvent(ctx.db);
     for (let i = 0; i < 45; i++) {
-      await seedUpload(event, { stored: i % 2 ? SIZE : 0, createdAt: NOW });
+      await upload(event, { stored: i % 2 ? SIZE : 0, createdAt: NOW });
     }
     let after: string | undefined;
     let rescued = 0;
