@@ -21,6 +21,9 @@ test("admin tworzy wydarzenie i dostaje działający link z kodem QR", async ({
   await expect(
     page.getByRole("img", { name: /Kod QR prowadzący do/ }),
   ).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Pobierz QR (PNG)" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.png$/);
 
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name })).toBeVisible();

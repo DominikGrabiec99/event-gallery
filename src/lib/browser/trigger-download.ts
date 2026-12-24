@@ -1,5 +1,8 @@
-/** Po tym czasie przeglądarka na pewno przejęła pobieranie z ramki. */
-const FRAME_REMOVE_DELAY_MS = 60_000;
+/**
+ * Usunięcie ramki przed odpowiedzią serwera przerywa pobieranie, a kolejne
+ * duże pliki mogą czekać na wolne połączenie.
+ */
+const FRAME_REMOVE_DELAY_MS = 10 * 60_000;
 
 /**
  * Pobiera plik przez tymczasowy link `<a download>`. Dla obcej domeny atrybut
@@ -7,7 +10,9 @@ const FRAME_REMOVE_DELAY_MS = 60_000;
  * ukrytej ramki; o pobraniu i nazwie decyduje `Content-Disposition` serwera.
  */
 export function triggerDownload(url: string, filename: string): void {
-  if (new URL(url, location.href).origin !== location.origin) {
+  const { protocol, origin } = new URL(url, location.href);
+  // `data:` i `blob:` nie są obcą domeną: tam `download` działa.
+  if (/^https?:$/.test(protocol) && origin !== location.origin) {
     const frame = document.createElement("iframe");
     frame.hidden = true;
     frame.src = url;

@@ -86,9 +86,13 @@ describe("triggerDownload", () => {
     return { link, frame, appendChild };
   }
 
-  it("własna domena: <a download>", () => {
+  it.each([
+    ["własna domena", "/api/dev-storage/a.jpg"],
+    ["kod QR z pamięci", "data:image/png;base64,AAAA"],
+    ["Blob", "blob:https://app.example/1"],
+  ])("%s: <a download>", (_name, url) => {
     const { link, appendChild } = browser();
-    triggerDownload("/api/dev-storage/a.jpg", "a.jpg");
+    triggerDownload(url, "a.jpg");
     expect(link).toMatchObject({ download: "a.jpg" });
     expect(link.click).toHaveBeenCalled();
     expect(appendChild).not.toHaveBeenCalled();
@@ -104,7 +108,7 @@ describe("triggerDownload", () => {
     });
     expect(appendChild).toHaveBeenCalledWith(frame);
     expect(link.click).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(10 * MINUTE);
     expect(frame.remove).toHaveBeenCalled();
   });
 });

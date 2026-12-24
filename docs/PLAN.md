@@ -526,6 +526,7 @@ Ograniczenie: nagłówek `host` ustala klient, więc w trybie lokalnym chroni by
 - [ ] czy długa wysyłka rozpoczęta przed wygaśnięciem adresu PUT dochodzi do końca
 - [ ] czy odmowa 403 z R2 ma nagłówki CORS (bez nich przeglądarka widzi błąd sieci i odnawia link dopiero po 30 min)
 - [ ] pobieranie z innej domeny w Safari na iOS (ukryta ramka zamiast `<a download>`)
+- [ ] kilkanaście dużych filmów pobieranych „po kolei” na wolnym łączu (odmowa w ukrytej ramce jest niewidoczna)
 - [ ] czas CPU logowania hasłem i podpisywania stron list; rozmiar paczki Workera
 
 **Na prawdziwych telefonach:**
