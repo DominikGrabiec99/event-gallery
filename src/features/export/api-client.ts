@@ -6,6 +6,7 @@ import {
   type ExportFile,
   type ExportFilesPage,
   type ExportLinksResponse,
+  type OutsideExport,
 } from "@/lib/validation/export";
 
 export const LIST_FAILED = "Nie udało się wczytać listy plików.";
@@ -15,13 +16,23 @@ const exportPath = (eventId: string) => `/api/admin/events/${eventId}/export`;
 const unpublishedParam = (unpublished: boolean) =>
   unpublished ? { unpublished: "1" } : undefined;
 
-/** Wszystkie pliki eksportu (kolejne strony listy) i skrót spisu wpisów. */
+/**
+ * Wszystkie pliki eksportu (kolejne strony listy), skrót i liczba wpisów oraz
+ * to, czego eksport nie obejmuje.
+ */
 export async function requestExportFiles(
   eventId: string,
   unpublished: boolean,
-): Promise<{ files: ExportFile[]; wishesStamp: string }> {
+): Promise<{
+  files: ExportFile[];
+  wishesStamp: string;
+  wishesCount: number;
+  outside: OutsideExport;
+}> {
   const files: ExportFile[] = [];
   let wishesStamp = "";
+  let wishesCount = 0;
+  let outside: OutsideExport = { files: 0, drafts: 0 };
   let cursor: string | null = null;
   do {
     const search = new URLSearchParams(unpublishedParam(unpublished));
@@ -32,9 +43,11 @@ export async function requestExportFiles(
     );
     files.push(...page.items);
     wishesStamp ||= page.wishesStamp ?? "";
+    wishesCount ||= page.wishesCount ?? 0;
+    outside = page.outside ?? outside;
     cursor = page.nextCursor;
   } while (cursor);
-  return { files, wishesStamp };
+  return { files, wishesStamp, wishesCount, outside };
 }
 
 export function requestExportLinks(

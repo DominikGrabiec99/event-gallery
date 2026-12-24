@@ -4,7 +4,9 @@
  */
 import { createDatabase } from "@/lib/browser/idb";
 import {
+  pendingDeletionSchema,
   uploadRecordSchema,
+  type PendingDeletion,
   type UploadRecord,
 } from "@/lib/validation/upload-record";
 
@@ -29,16 +31,37 @@ export type UploadStore = {
   putFile(id: string, file: File): Promise<void>;
   getFile(id: string): Promise<File | null>;
   removeFile(id: string): Promise<void>;
-  /** Usuwa pliki, a w miejsce rekordów zostawia ślad, w jednej transakcji. */
-  remove(ids: string[]): Promise<void>;
+  /**
+   * Usuwa pliki, a w miejsce rekordów zostawia ślad, w jednej transakcji.
+   * `deletions` (po id) zostają w śladzie do `forgetDeletion`.
+   */
+  remove(ids: string[], deletions?: Deletions): Promise<void>;
+  /** Serwer już nie ma pliku: ślad zostaje bez zaległego usunięcia. */
+  forgetDeletion(id: string): Promise<void>;
 };
+
+export type Deletions = Readonly<Record<string, PendingDeletion>>;
 
 /**
  * Ślad po usuniętym pliku: inna karta, która go jeszcze pamięta, nie wyśle go
  * ponownie. Sam brak rekordu (np. wyczyszczony magazyn) nic nie znaczy.
  */
-export function tombstone(id: string) {
-  return { id, removed: true, createdAt: Date.now() };
+function tombstone(id: string, deletion?: PendingDeletion) {
+  return { id, removed: true, createdAt: Date.now(), deletion };
+}
+
+/**
+ * Ślad po kolejnym usunięciu: nie gubi zaległego usunięcia ani nie odmładza
+ * się, więc sprzątanie kasuje go najpóźniej w swoim terminie.
+ */
+export function retombstone(
+  existing: unknown,
+  id: string,
+  deletion?: PendingDeletion,
+) {
+  if (!isRemoved(existing)) return tombstone(id, deletion);
+  const old = existing as ReturnType<typeof tombstone>;
+  return { ...old, deletion: deletion ?? old.deletion };
 }
 
 export function isRemoved(value: unknown): boolean {
@@ -49,6 +72,8 @@ export type StoredUploads = {
   records: UploadRecord[];
   /** Identyfikatory usuniętych plików. */
   removed: ReadonlySet<string>;
+  /** Usunięcia do wykonania na serwerze. */
+  deletions: (PendingDeletion & { id: string })[];
 };
 
 /**
@@ -58,12 +83,17 @@ export type StoredUploads = {
 export function readUploads(values: unknown[]): StoredUploads {
   const records: UploadRecord[] = [];
   const removed = new Set<string>();
+  const deletions: StoredUploads["deletions"] = [];
   for (const value of values) {
     const parsed = uploadRecordSchema.safeParse(value);
-    if (isRemoved(value)) removed.add((value as { id: string }).id);
-    else if (parsed.success) records.push(parsed.data);
+    if (isRemoved(value)) {
+      const { id, deletion } = value as { id: string; deletion?: unknown };
+      removed.add(id);
+      const pending = pendingDeletionSchema.safeParse(deletion);
+      if (pending.success) deletions.push({ id, ...pending.data });
+    } else if (parsed.success) records.push(parsed.data);
   }
-  return { records, removed };
+  return { records, removed, deletions };
 }
 
 /**
@@ -158,12 +188,27 @@ export function createIdbUploadStore(): UploadStore {
         tx.objectStore(FILES).delete(id);
         return () => {};
       }),
-    remove: (ids) =>
+    remove: (ids, deletions = {}) =>
       transaction([UPLOADS, FILES], "readwrite", (tx) => {
+        const uploads = tx.objectStore(UPLOADS);
         for (const id of ids) {
-          tx.objectStore(UPLOADS).put(tombstone(id));
+          const request = uploads.get(id);
+          request.onsuccess = () => {
+            uploads.put(retombstone(request.result, id, deletions[id]));
+          };
           tx.objectStore(FILES).delete(id);
         }
+        return () => {};
+      }),
+    forgetDeletion: (id) =>
+      transaction([UPLOADS], "readwrite", (tx) => {
+        const uploads = tx.objectStore(UPLOADS);
+        const request = uploads.get(id);
+        request.onsuccess = () => {
+          if (isRemoved(request.result)) {
+            uploads.put({ ...request.result, deletion: undefined });
+          }
+        };
         return () => {};
       }),
   };

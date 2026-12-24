@@ -313,3 +313,14 @@ test("wpisywanie roku daty zamknięcia nie wywraca formularza", async ({
   await page.getByLabel("Księga gości włączona").uncheck();
   await expect(page.getByText("Zapisano ustawienia.")).toBeHidden();
 });
+
+test("strona listy spoza zakresu prowadzi z powrotem do najnowszych", async ({
+  page,
+}) => {
+  await page.goto("/admin?page=9999");
+  await expect(
+    page.getByText("Na tej stronie nie ma już wydarzeń"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Pokaż najnowsze" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+});

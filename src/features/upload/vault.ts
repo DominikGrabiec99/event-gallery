@@ -7,7 +7,7 @@ import { withTimeout } from "@/lib/async/timeout";
 import { randomUuid } from "@/lib/utils/uuid";
 import type { UploadRecord } from "@/lib/validation/upload-record";
 import type { UploadItem } from "./queue";
-import type { StoredUploads, UploadStore } from "./store";
+import type { Deletions, StoredUploads, UploadStore } from "./store";
 import type { UploadJournal, UploadPayload } from "./transport";
 
 /** Limity czekania na magazyn (ms). */
@@ -174,20 +174,22 @@ export function createUploadVault(
     held.delete(id);
   }
 
-  function remove(ids: string[]): void {
+  function remove(ids: string[], deletions?: Deletions): void {
     for (const id of ids) {
       forgetFile(id);
       setState(id, undefined);
     }
-    void attempt(() => store.remove(ids), undefined, waits.metadata).then(
-      () => {
-        // Zwolniło się miejsce: jeszcze raz pliki, które się nie zmieściły.
-        for (const [id, { file, first }] of refused) {
-          refused.delete(id);
-          writeLater(id, file, first, Promise.resolve(true));
-        }
-      },
-    );
+    void attempt(
+      () => store.remove(ids, deletions),
+      undefined,
+      waits.metadata,
+    ).then(() => {
+      // Zwolniło się miejsce: jeszcze raz pliki, które się nie zmieściły.
+      for (const [id, { file, first }] of refused) {
+        refused.delete(id);
+        writeLater(id, file, first, Promise.resolve(true));
+      }
+    });
   }
 
   /**
@@ -311,6 +313,9 @@ export function createUploadVault(
     add,
     list,
     remove,
+    forgetDeletion(id: string): void {
+      void attempt(() => store.forgetDeletion(id), undefined, waits.metadata);
+    },
     isForeign,
     isStored,
     sweep(cutoff: number): void {

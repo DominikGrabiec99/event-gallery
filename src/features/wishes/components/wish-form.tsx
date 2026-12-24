@@ -2,7 +2,15 @@
 
 import { Film, ImagePlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { GuestNameField } from "@/components/guest/guest-name-field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError, FormError } from "@/components/ui/field-error";
@@ -102,6 +110,13 @@ export function WishForm({
   const [restoring, setRestoring] = useState(false);
   // Plik wybrany teraz wygrywa z zapisanym.
   const picked = useRef(false);
+  // Zapisany formularz to wpis, który już poszedł; pierwsza zmiana zaczyna nowy.
+  const alreadySent = useRef(false);
+  // Tekst wpisany, zanim było wiadomo, czy zapisany formularz już poszedł.
+  const typed = useRef<string | null>(null);
+  // Rozstrzygnięcie losu zapisanego załącznika; do tego czasu go nie ruszamy.
+  const restored = useRef<Promise<void>>(undefined);
+  const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -121,12 +136,14 @@ export function WishForm({
     void refreshLimits();
   }, [refreshLimits]);
 
+  const changeBodyLater = useEffectEvent(changeBody);
+
   useEffect(() => {
     const saved = readWishDraft(eventId).attachment;
-    if (!saved || picked.current) return;
+    if (!saved) return;
     let left = false;
-    setRestoring(true);
-    void withTimeout(heldAttachment(saved.uploadId), RESTORE_MS, {
+    if (!picked.current) setRestoring(true);
+    restored.current = withTimeout(heldAttachment(saved.uploadId), RESTORE_MS, {
       sending: false,
       file: null,
     }).then(({ sending, file }) => {
@@ -134,8 +151,12 @@ export function WishForm({
       setRestoring(false);
       if (sending) {
         // Wpis poszedł, zanim strona zniknęła: załącznik już się wysyła.
-        clearWishDraft(eventId);
-        setBody("");
+        // Czyścimy tylko ekran, a zapis zostaje do dotarcia pliku.
+        alreadySent.current = true;
+        if (typed.current) changeBodyLater(typed.current);
+        else setBody("");
+      } else if (picked.current) {
+        // Nowy plik zastąpi zapisany w `pickFile`.
       } else if (file) {
         setAttachment({ uploadId: saved.uploadId, file });
       } else {
@@ -151,8 +172,17 @@ export function WishForm({
     };
   }, [eventId, heldAttachment]);
 
+  /** Czysty formularz (z nowym `wishId`) zamiast zapisu wysłanego wpisu. */
+  function startFresh() {
+    if (!alreadySent.current) return;
+    alreadySent.current = false;
+    clearWishDraft(eventId);
+  }
+
   // Zapis na bieżąco: ekran hasła albo przeładowanie może przyjść w każdej chwili.
   function changeBody(value: string) {
+    typed.current = value;
+    startFresh();
     setBody(value);
     saveWishDraft(eventId, { body: value });
   }
@@ -167,7 +197,6 @@ export function WishForm({
   async function pickFile(chosen: File | undefined) {
     if (!chosen) return;
     picked.current = true;
-    setRestoring(false);
     setChecking(true);
     const problem = await checkLimits((current) =>
       checkMediaFile(
@@ -175,6 +204,9 @@ export function WishForm({
         current,
       ),
     );
+    // Załącznik wpisu, który już poszedł, musi dotrzeć: nie wolno go usunąć.
+    await restored.current;
+    startFresh();
     setChecking(false);
     setErrors((previous) => ({
       ...previous,
@@ -225,6 +257,16 @@ export function WishForm({
     }
   }
 
+  /** Błędy pól i fokus na pierwszym z nich. */
+  function showFieldErrors(fieldErrors: FieldErrors) {
+    // Od razu w DOM, żeby było na czym ustawić fokus.
+    flushSync(() => {
+      setErrors(fieldErrors);
+      setPending(false);
+    });
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setPending(true);
@@ -246,8 +288,7 @@ export function WishForm({
         fieldErrors[field] = [...(fieldErrors[field] ?? []), issue.message];
       }
       if (tooLong) fieldErrors.body = [tooLong];
-      setErrors(fieldErrors);
-      setPending(false);
+      showFieldErrors(fieldErrors);
       return;
     }
 
@@ -277,17 +318,22 @@ export function WishForm({
       }
       const message = errorMessage(error, "Nie udało się dodać wpisu.");
       if (error instanceof ApiClientError && error.code === "WISH_TOO_LONG") {
-        setErrors({ body: [message] });
+        showFieldErrors({ body: [message] });
         void refreshLimits();
       } else {
         setFormError(message);
+        setPending(false);
       }
-      setPending(false);
     }
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-5">
+    <form
+      ref={form}
+      onSubmit={submit}
+      noValidate
+      className="flex flex-1 flex-col gap-5"
+    >
       <GuestNameField label="Podpis" required errors={errors.guestName} />
 
       <div className="flex flex-col gap-2">

@@ -16,7 +16,9 @@ import {
   type ModerationStatus,
 } from "@/lib/validation/moderation";
 
-export type ActionResult = { ok: true } | { ok: false; message: string };
+/** Wynik Server Action; `T` to dane zwracane po sukcesie. */
+export type ActionResult<T = object> =
+  ({ ok: true } & T) | { ok: false; message: string };
 
 const OK: ActionResult = { ok: true };
 const DELETE_FAILED: ActionResult = {

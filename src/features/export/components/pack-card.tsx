@@ -101,12 +101,7 @@ export function PackCard({
                 {retry ? "Spróbuj ponownie" : "Pobierz ponownie"}
               </Button>
               {onSkip && (
-                <Button
-                  variant="outline"
-                  className="h-auto min-h-11 whitespace-normal"
-                  disabled={disabled}
-                  onClick={onSkip}
-                >
+                <Button variant="outline" disabled={disabled} onClick={onSkip}>
                   Pomiń nieudane i pobierz resztę
                 </Button>
               )}

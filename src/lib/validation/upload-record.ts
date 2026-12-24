@@ -9,7 +9,8 @@
  * `enum` nie dodajemy wartości bez obsługi w starym kodzie. `createdAt`
  * (liczba) zostaje zawsze: po nim sprzątamy to, czego nie umiemy odczytać.
  * Obok rekordów leżą ślady po usuniętych plikach (`removed: true`), więc pole
- * `removed` jest zajęte.
+ * `removed` jest zajęte; ślad może mieć `deletion` (usunięcie do wykonania
+ * na serwerze).
  */
 import { z } from "zod";
 import { idSchema } from "./common";
@@ -49,6 +50,15 @@ export const uploadRecordSchema = z.object({
 });
 
 export type UploadRecord = z.infer<typeof uploadRecordSchema>;
+
+/** Plik porzucony przez gościa, którego serwer mógł już dostać. */
+export const pendingDeletionSchema = z.object({
+  eventId: z.string(),
+  mediaId: z.string(),
+  guestId: z.string(),
+});
+
+export type PendingDeletion = z.infer<typeof pendingDeletionSchema>;
 
 export const wishDraftSchema = z.object({
   body: z.string(),

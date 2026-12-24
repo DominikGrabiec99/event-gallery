@@ -3,11 +3,18 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = 3000;
 
 // E2E_TARGET=worker: testy na buildzie OpenNext w lokalnym runtime Workers
-// (jak produkcja, stabilniejsze w CI). Domyślnie: szybki `next dev`.
+// (jak produkcja, stabilniejsze w CI). `prebuilt`: to samo na gotowym już
+// katalogu `.open-next` (CI buduje raz). Domyślnie: szybki `next dev`.
+const WORKER = `npx wrangler dev --port ${PORT}`;
+const SERVER_COMMANDS: Record<string, string> = {
+  worker: `npx opennextjs-cloudflare build && ${WORKER}`,
+  prebuilt: WORKER,
+};
 const SERVER_COMMAND =
-  process.env.E2E_TARGET === "worker"
-    ? `npx opennextjs-cloudflare build && npx wrangler dev --port ${PORT}`
-    : "npm run dev";
+  SERVER_COMMANDS[process.env.E2E_TARGET ?? ""] ?? "npm run dev";
+
+/** Testy samego API (`@api`) nie zależą od urządzenia: biegną raz, na desktopie. */
+const DEVICE_ONLY = { grepInvert: /@api/ };
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -20,8 +27,8 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   projects: [
-    { name: "iphone", use: { ...devices["iPhone 14"] } },
-    { name: "pixel", use: { ...devices["Pixel 7"] } },
+    { name: "iphone", use: { ...devices["iPhone 14"] }, ...DEVICE_ONLY },
+    { name: "pixel", use: { ...devices["Pixel 7"] }, ...DEVICE_ONLY },
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: {

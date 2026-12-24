@@ -87,6 +87,13 @@ export async function saveSettings(
   await expect(page.getByText("Zapisano ustawienia.")).toBeVisible();
 }
 
+/** Ustawia hasło wydarzenia na otwartej stronie ustawień. */
+export async function setEventPassword(page: Page, password: string) {
+  await page.getByLabel(/Hasło dla gości/).fill(password);
+  await page.getByRole("button", { name: "Ustaw hasło" }).click();
+  await expect(page.getByText("Zapisano hasło.")).toBeVisible();
+}
+
 /** Rozwija sekcję limitów w ustawieniach (domyślnie zwiniętą). */
 export async function openLimits(
   page: Page,

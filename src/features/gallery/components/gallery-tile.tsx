@@ -28,8 +28,9 @@ export const GalleryTile = memo(function GalleryTile({
       onClick={() => onActivate(item.id)}
       aria-label={label}
       aria-pressed={selected}
+      data-focus="inset"
       className={cn(
-        "relative block size-full overflow-hidden rounded-[6px] bg-secondary focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none",
+        "relative block size-full overflow-hidden rounded-[6px] bg-secondary",
         selected && "ring-4 ring-primary ring-inset",
       )}
     >
@@ -67,7 +68,7 @@ export const GalleryTile = memo(function GalleryTile({
         // Krótko, obok znacznika zaznaczenia i nad czasem filmu; pełny opis w etykiecie.
         <span
           aria-hidden
-          className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground"
+          className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[0.6875rem] font-medium text-foreground"
         >
           <Clock className="size-3" />
           Czeka

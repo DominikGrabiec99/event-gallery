@@ -246,7 +246,11 @@ describe("usunięty rekord", () => {
       createdAt: expect.any(Number),
     });
     expect(memory.files.size).toBe(0);
-    expect(await vault.list()).toEqual({ records: [], removed: new Set([id]) });
+    expect(await vault.list()).toEqual({
+      records: [],
+      removed: new Set([id]),
+      deletions: [],
+    });
 
     // Zawartość zapisana mimo śladu (inna karta) nie przetrwa sprzątania.
     memory.files.set(id, upload.file);

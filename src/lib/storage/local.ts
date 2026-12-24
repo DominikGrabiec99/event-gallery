@@ -53,4 +53,18 @@ export class LocalStorageAdapter implements StorageAdapter {
       await this.bucket.delete(keys);
     }
   }
+
+  async listKeys(prefix: string, limit: number): Promise<string[]> {
+    if (!prefix) throw new Error("listKeys: pusty prefiks");
+    const { objects, truncated } = await this.bucket.list({ prefix, limit });
+    const keys = objects.map((object) => object.key);
+    // Wynik służy do usuwania: ani cudzy klucz, ani „pusto” na niby.
+    if (
+      keys.some((key) => !key.startsWith(prefix)) ||
+      (truncated && keys.length === 0)
+    ) {
+      throw new Error("listKeys: niespójna odpowiedź storage");
+    }
+    return keys;
+  }
 }

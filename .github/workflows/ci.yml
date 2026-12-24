@@ -27,28 +27,7 @@ jobs:
       - run: npm run format:check
       - run: npm run check
 
-  e2e:
-    name: E2E (iPhone, Pixel, Desktop)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
-      - run: cp .dev.vars.example .dev.vars
-      - run: npm run test:e2e
-        env:
-          E2E_TARGET: worker
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: test-results
-          path: test-results
-          retention-days: 7
-
+  # Worker budujemy raz: ten sam katalog przechodzi smoke test i trafia do e2e.
   worker-build:
     name: Build na runtime Workers
     runs-on: ubuntu-latest
@@ -68,3 +47,48 @@ jobs:
           curl -sf http://localhost:8787/ | grep -q "Galeria wydarzenia"
       - if: failure()
         run: cat wrangler.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-next
+          path: .open-next
+          # Katalog zaczyna się od kropki: bez tego artefakt byłby pusty.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  e2e:
+    name: E2E (${{ matrix.project }})
+    needs: worker-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: iphone
+            browser: webkit
+          - project: pixel
+            browser: chromium
+          - project: desktop
+            browser: chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: open-next
+          path: .open-next
+      - run: cp .dev.vars.example .dev.vars
+      - run: npm run test:e2e -- --project=${{ matrix.project }}
+        env:
+          E2E_TARGET: prebuilt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-${{ matrix.project }}
+          path: test-results
+          retention-days: 7

@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUploads } from "@/features/upload/upload-context";
 import {
   GALLERY_FILTERS,
@@ -40,8 +40,9 @@ export function GalleryScreen({
   const uploadedCount = items.filter((item) => item.status === "done").length;
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
+    <div className="flex flex-1 flex-col">
       <Tabs
+        className="flex-1 gap-4"
         value={filter}
         onValueChange={(value) => {
           setServerPage(null);
@@ -55,20 +56,23 @@ export function GalleryScreen({
             </TabsTrigger>
           ))}
         </TabsList>
+        {/* Panel wybranej zakładki: na niego wskazuje `aria-controls`. */}
+        <TabsContent value={filter} className="flex flex-col gap-4">
+          <Suspense>
+            <GalleryGrid
+              key={filter}
+              token={token}
+              filter={filter}
+              initialPage={filter === "all" ? serverPage : null}
+              uploadPath={uploadPath}
+              refreshSignal={uploadedCount}
+              eventSlug={eventSlug}
+              allowDownload={allowDownload}
+              footer={footer}
+            />
+          </Suspense>
+        </TabsContent>
       </Tabs>
-      <Suspense>
-        <GalleryGrid
-          key={filter}
-          token={token}
-          filter={filter}
-          initialPage={filter === "all" ? serverPage : null}
-          uploadPath={uploadPath}
-          refreshSignal={uploadedCount}
-          eventSlug={eventSlug}
-          allowDownload={allowDownload}
-          footer={footer}
-        />
-      </Suspense>
     </div>
   );
 }

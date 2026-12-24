@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { requireAdmin } from "@/features/admin/auth";
 import { recordFilename, toDownloadFile } from "@/features/download/server";
 import { getEventById } from "@/features/events/queries";
@@ -46,9 +46,10 @@ export function exportRoute(
     const event = idSchema.safeParse(id).success
       ? await getEventById(getDb(), id)
       : null;
-    const response = event
-      ? await handle(event, request)
-      : apiError(404, "EVENT_NOT_FOUND", "Nie znaleziono wydarzenia.");
+    const response =
+      event && event.deletingAt === null
+        ? await handle(event, request)
+        : apiError(404, "EVENT_NOT_FOUND", "Nie znaleziono wydarzenia.");
     response.headers.set("cache-control", "no-store");
     return response;
   };
@@ -68,7 +69,10 @@ function exportedStatuses(unpublished: boolean): ModerationStatus[] {
  * Pliki objęte eksportem (wymaga złączenia z `wishes`). O załączniku wpisu
  * decyduje status wpisu; szkice i niedokończone wysyłki odpadają.
  */
-function exportConditions(event: EventRecord, unpublished: boolean) {
+function exportConditions(
+  event: Pick<EventRecord, "id">,
+  unpublished: boolean,
+) {
   const statuses = exportedStatuses(unpublished);
   return [
     eq(media.eventId, event.id),
@@ -78,6 +82,19 @@ function exportConditions(event: EventRecord, unpublished: boolean) {
       inArray(wishes.status, statuses),
     )!,
   ];
+}
+
+/** Ile plików obejmuje pełny eksport (z ukrytymi i oczekującymi). */
+export async function countExportFiles(
+  db: Db,
+  eventId: string,
+): Promise<number> {
+  const [row] = await db
+    .select({ count: count() })
+    .from(media)
+    .leftJoin(wishes, eq(media.wishId, wishes.id))
+    .where(and(...exportConditions({ id: eventId }, true)));
+  return row.count;
 }
 
 /** Folder i autor pliku w archiwum (autor zawsze, także bez podpisów u gości). */
@@ -265,12 +282,20 @@ export async function exportWishes(
   return { text, stamps: await Promise.all(covered.map(sha256Hex)) };
 }
 
-/** Skrót spisu, jaki powstałby teraz w wybranym zakresie. */
-export async function wishesStamp(
+/** Skrót spisu, jaki powstałby teraz w wybranym zakresie, i liczba wpisów. */
+export async function wishesSummary(
   db: Db,
   event: EventRecord,
   unpublished: boolean,
-): Promise<string> {
+): Promise<{ wishesStamp: string; wishesCount: number }> {
   const guestbook = await readGuestbook(db, event);
-  return sha256Hex(renderWishesText(event, guestbook, unpublished));
+  const exported = exportedStatuses(unpublished);
+  return {
+    wishesStamp: await sha256Hex(
+      renderWishesText(event, guestbook, unpublished),
+    ),
+    wishesCount: guestbook.records.filter((wish) =>
+      exported.includes(wish.status as ModerationStatus),
+    ).length,
+  };
 }

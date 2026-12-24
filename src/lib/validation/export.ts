@@ -28,7 +28,14 @@ export type ExportFilesPage = {
   nextCursor: string | null;
   /** Skrót spisu wpisów w wybranym zakresie (tylko na pierwszej stronie). */
   wishesStamp?: string;
+  /** Ile wpisów ma ten spis (tylko na pierwszej stronie). */
+  wishesCount?: number;
+  /** Czego nie ma w żadnym eksporcie (tylko na pierwszej stronie). */
+  outside?: OutsideExport;
 };
+
+/** Niedokończone wysyłki i wpisy-szkice (z ich załącznikami). */
+export type OutsideExport = { files: number; drafts: number };
 
 /** Nagłówek `wpisy.txt`: skróty spisów, które ten plik w sobie zawiera. */
 export const WISHES_STAMPS_HEADER = "x-wishes-stamps";

@@ -75,11 +75,12 @@ export function useExport({
     dispatch({ type: "load", reset: scope.current !== includeUnpublished });
     scope.current = includeUnpublished;
     requestExportFiles(eventId, includeUnpublished).then(
-      ({ files, wishesStamp }) => {
+      ({ files, wishesStamp, outside }) => {
         if (stale) return;
         dispatch({
           type: "loaded",
           files,
+          outside,
           saved: readSavedPacks(eventId),
           wishes: {
             current: wishesStamp,

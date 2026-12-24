@@ -8,12 +8,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { StatusNotice } from "@/components/ui/status-notice";
 import { formatTime } from "@/lib/format/date";
+import { useReturnFocus } from "@/lib/hooks/use-return-focus";
 import { cn } from "@/lib/utils/cn";
 import type { GalleryItem } from "@/lib/validation/gallery";
 
@@ -52,6 +53,15 @@ export function MediaViewer({
   const swipeStart = useRef<number | null>(null);
   /** Plik, o którego usunięcie zapytano — nie zmienia się, nawet gdy podgląd pójdzie dalej. */
   const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const returnFocus = useReturnFocus();
+  // Strzałka wyłączona na końcu listy gubi fokus, a z nim klawisze.
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLButtonElement && focused.disabled) {
+      content.current?.focus();
+    }
+  }, [index]);
   if (!item) return null;
 
   const hasPrevious = index > 0;
@@ -64,6 +74,9 @@ export function MediaViewer({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        ref={content}
+        data-surface="dark"
+        onCloseAutoFocus={returnFocus}
         showCloseButton={false}
         aria-describedby={undefined}
         onKeyDown={(event) => {
@@ -74,7 +87,7 @@ export function MediaViewer({
           if (event.key === "ArrowLeft") go(-1);
           if (event.key === "ArrowRight") go(1);
         }}
-        className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-neutral-950 p-0 text-white sm:max-w-none"
+        className="top-0 left-0 flex h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-neutral-950 p-0 text-white sm:max-w-none"
       >
         <DialogTitle className="sr-only">
           {item.kind === "video" ? "Podgląd filmu" : "Podgląd zdjęcia"}
@@ -98,7 +111,7 @@ export function MediaViewer({
         </div>
 
         <div
-          className="relative flex min-h-0 flex-1 touch-pan-y items-center justify-center"
+          className="relative flex min-h-40 flex-1 touch-pan-y items-center justify-center"
           onPointerDown={(event) => {
             swipeStart.current = event.clientX;
           }}
@@ -137,7 +150,7 @@ export function MediaViewer({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-col gap-1">
               {item.authorName && (
-                <p className="text-[15px] font-semibold">
+                <p className="text-[0.9375rem] font-semibold">
                   Dodano przez: {item.authorName}
                 </p>
               )}
@@ -243,6 +256,7 @@ export function ViewerMedia({
             />
           )}
           <LoaderCircle
+            role="img"
             aria-label="Wczytywanie"
             className="relative size-8 animate-spin"
           />

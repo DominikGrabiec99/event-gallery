@@ -336,15 +336,21 @@ export async function reserveAttachment(
   return null;
 }
 
-/** Publikuje wpis-szkic (po wysłaniu załącznika albo „bez załącznika”). */
+/**
+ * Publikuje wpis-szkic (po wysłaniu załącznika albo „bez załącznika”).
+ * Niezatwierdzony załącznik (`pending`) nie może stać się widoczny razem
+ * z wpisem, więc wtedy wpis też czeka na organizatora.
+ */
 export async function publishDraftWish(
   db: Db,
   event: EventRecord,
   wishId: string,
+  attachment?: MediaRecord["status"],
 ) {
+  const status = attachment === "pending" ? "pending" : publishedStatus(event);
   await db
     .update(wishes)
-    .set({ status: publishedStatus(event), publishedAt: Date.now() })
+    .set({ status, publishedAt: Date.now() })
     .where(and(eq(wishes.id, wishId), eq(wishes.status, "draft")));
 }
 

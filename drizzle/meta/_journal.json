@@ -57,6 +57,13 @@
       "when": 1798052901921,
       "tag": "0007_media_client_upload_id",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798065964533,
+      "tag": "0008_retention_contact_deleting",
+      "breakpoints": true
     }
   ]
 }

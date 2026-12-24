@@ -150,7 +150,7 @@ export async function createUpload(
   if (existing && isAccepted(existing)) {
     // Plik mógł się zapisać, a publikacja wpisu nie.
     if (existing.wishId && existing.status !== "hidden") {
-      await publishDraftWish(db, event, existing.wishId);
+      await publishDraftWish(db, event, existing.wishId, existing.status);
     }
     return { mediaId: existing.id, done: true };
   }
@@ -215,6 +215,21 @@ function uploadIncomplete(): Response {
 }
 
 /**
+ * Czy oryginał dotarł w całości, a jeśli tak, to pod jakim kluczem leży
+ * miniatura (null = nie ma). null = pliku nie ma albo jest ucięty.
+ */
+export async function findArrivedUpload(
+  storage: StorageAdapter,
+  record: MediaRecord,
+): Promise<{ thumbKey: string | null } | null> {
+  const stored = await storage.head(record.originalKey);
+  if (!stored || stored.sizeBytes !== record.sizeBytes) return null;
+  const thumb = thumbKey(record.eventId, record.id);
+  const hasThumb = (await storage.head(thumb)) !== null;
+  return { thumbKey: hasThumb ? thumb : null };
+}
+
+/**
  * Potwierdza wysyłkę: oryginał musi istnieć w storage i mieć zadeklarowany
  * rozmiar. Miniatura jest opcjonalna (gdy jej brak, galeria pokaże zastępczy kafelek).
  */
@@ -237,22 +252,18 @@ export async function completeUpload(
   if (record.status !== "uploading") {
     // Plik mógł się zapisać, a publikacja wpisu nie — ponowienie ją dokańcza.
     if (record.wishId && ["visible", "pending"].includes(record.status)) {
-      await publishDraftWish(db, event, record.wishId);
+      await publishDraftWish(db, event, record.wishId, record.status);
     }
     return { status: record.status };
   }
 
-  const stored = await storage.head(record.originalKey);
-  if (!stored || stored.sizeBytes !== record.sizeBytes) {
-    return uploadIncomplete();
-  }
+  const arrived = await findArrivedUpload(storage, record);
+  if (!arrived) return uploadIncomplete();
 
-  const thumb = thumbKey(event.id, mediaId);
-  const hasThumb = (await storage.head(thumb)) !== null;
   const status = event.requireApproval ? "pending" : "visible";
   const updated = await db
     .update(media)
-    .set({ status, thumbKey: hasThumb ? thumb : null, publishedAt: Date.now() })
+    .set({ status, thumbKey: arrived.thumbKey, publishedAt: Date.now() })
     .where(and(eq(media.id, mediaId), eq(media.status, "uploading")))
     .returning({ id: media.id });
   // Równoległe potwierdzenie było pierwsze (a plik mógł już zostać ukryty):

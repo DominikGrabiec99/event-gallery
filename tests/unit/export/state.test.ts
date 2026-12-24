@@ -18,6 +18,7 @@ const pack: ExportPack = {
 
 const loaded: ExportAction = {
   type: "loaded",
+  outside: { files: 0, drafts: 0 },
   files: [file("a"), file("b")],
   saved: [],
   wishes: { current: "s1", downloaded: [] },

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { isUploadOpen } from "@/features/events/guest";
 import { clientIp, hashNetwork } from "@/lib/api/network";
 import type { EventRecord } from "@/lib/db/schema";
-import { originalKey, thumbKey } from "@/lib/storage/keys";
+import {
+  eventPrefix,
+  mediaObjectKeys,
+  originalKey,
+  thumbKey,
+} from "@/lib/storage/keys";
 
 describe("hashNetwork", () => {
   it("daje stały skrót SHA-256 bez ujawniania IP, różny dla wydarzeń", async () => {
@@ -50,5 +55,25 @@ describe("klucze storage", () => {
       "events/e1/originals/m1.mov",
     );
     expect(thumbKey("e1", "m1")).toBe("events/e1/thumbs/m1.jpg");
+  });
+
+  it("prefiks wydarzenia powstaje tylko z identyfikatora", () => {
+    const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    expect(eventPrefix(id)).toBe(`events/${id}/`);
+    for (const wrong of ["", ".", "e1", `${id}/..`, `${id}/originals`]) {
+      expect(() => eventPrefix(wrong)).toThrow();
+    }
+  });
+
+  it("obiekty pliku obejmują miniaturę także bez thumbKey", () => {
+    const record = {
+      id: "m1",
+      eventId: "e1",
+      originalKey: "events/e1/originals/m1.jpg",
+      thumbKey: null,
+    };
+    const keys = [record.originalKey, "events/e1/thumbs/m1.jpg"];
+    expect(mediaObjectKeys(record)).toEqual(keys);
+    expect(mediaObjectKeys({ ...record, thumbKey: keys[1] })).toEqual(keys);
   });
 });

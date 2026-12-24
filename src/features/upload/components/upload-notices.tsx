@@ -11,9 +11,9 @@ import { useUploads } from "../upload-context";
  * zostaje w DOM, żeby czytnik ogłosił nową treść.
  */
 export function UploadNotices({ uploadPath }: { uploadPath: string }) {
-  const { items, saveStates, restored, unlock } = useUploads();
+  const { items, saveStates, restored, limits, unlock } = useUploads();
   const pathname = usePathname();
-  const notices = uploadNotices(items, saveStates, restored);
+  const notices = uploadNotices(items, saveStates, restored, limits);
 
   return (
     <div role="status" aria-label="Zaległe pliki" className="empty:sr-only">

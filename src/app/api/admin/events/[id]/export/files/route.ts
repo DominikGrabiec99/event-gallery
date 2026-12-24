@@ -1,7 +1,8 @@
+import { getDeletionCounts } from "@/features/admin/counts";
 import {
   exportRoute,
   listExportFiles,
-  wishesStamp,
+  wishesSummary,
 } from "@/features/export/server";
 import { parseSearchParams } from "@/lib/api/request";
 import { getDb } from "@/lib/db/client";
@@ -13,12 +14,15 @@ export const GET = exportRoute(async (event, request) => {
   const db = getDb();
   const unpublished = query.unpublished === "1";
   // Stan wpisów z chwili wczytania listy; późniejsze zmiany po odświeżeniu.
-  const stamp = query.cursor
+  const summary = query.cursor
     ? undefined
-    : await wishesStamp(db, event, unpublished);
+    : {
+        ...(await wishesSummary(db, event, unpublished)),
+        outside: (await getDeletionCounts(db, event.id)).outside,
+      };
   const page = await listExportFiles(db, event, {
     unpublished,
     cursor: query.cursor,
   });
-  return Response.json({ ...page, wishesStamp: stamp });
+  return Response.json({ ...page, ...summary });
 });

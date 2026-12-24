@@ -297,10 +297,14 @@ describe("wyczyszczony magazyn przy żywej karcie", () => {
     const memory = await seed(newUpload({ owner: "a" }));
     const tab = openTab(memory, "a");
     await tab.restorer.scan();
+    const [{ id }] = tab.queue.getSnapshot();
+    expect(tab.vault.getStates().get(id)).toBe("saved");
     memory.records.clear();
     memory.files.clear();
     await tab.restorer.resume();
     expect(tab.names()).toHaveLength(1);
+    // Bez obietnicy, że plik poczeka w telefonie.
+    expect(tab.vault.getStates().get(id)).toBe("unsaved");
   });
 });
 

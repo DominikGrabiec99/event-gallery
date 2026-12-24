@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { StatusNotice } from "@/components/ui/status-notice";
 import { staleLinkMessage } from "../messages";
+import { MAX_AGE_MS } from "../restore";
 import { createIdbUploadStore } from "../store";
 import { createUploadVault } from "../vault";
 
@@ -12,8 +13,15 @@ export function StaleLinkUploads({ token }: { token: string }) {
   useEffect(() => {
     const vault = createUploadVault(createIdbUploadStore());
     void (async () => {
+      // Tu nie działa kolejka, która sprząta przy starcie (usunięte wydarzenie
+      // nie ma innej strony). Starszych plików nie obiecujemy wysłać.
+      const cutoff = Date.now() - MAX_AGE_MS;
+      vault.sweep(cutoff);
       const records = (await vault.list())?.records.filter(
-        (record) => record.token === token && record.state === "waiting",
+        (record) =>
+          record.token === token &&
+          record.state === "waiting" &&
+          record.createdAt >= cutoff,
       );
       if (!records) return;
       const safe = await Promise.all(

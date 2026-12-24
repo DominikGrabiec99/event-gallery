@@ -19,6 +19,7 @@ import { randomUuid } from "@/lib/utils/uuid";
 import type { GuestLimits } from "@/lib/validation/limits";
 import { checkMediaFile, resolveMime } from "@/lib/validation/media";
 import type { UploadRecord } from "@/lib/validation/upload-record";
+import { createServerDeletions } from "./deletions";
 import { createLimitsStore, type LimitsStore } from "./limits-store";
 import { isPending, isUnsent, UploadQueue, type UploadItem } from "./queue";
 import {
@@ -59,8 +60,13 @@ type UploadsValue = {
    */
   addFiles(files: Iterable<File>, options?: AddOptions): Promise<boolean>;
   retry(id: string): void;
-  /** Usuwa plik z kolejki i z telefonu; trwającą wysyłkę przerywa. */
+  /**
+   * Gość rezygnuje z pliku: znika z kolejki, z telefonu i (jeśli mógł już
+   * dotrzeć) z serwera; trwającą wysyłkę przerywa.
+   */
   remove(id: string): void;
+  /** Jak `remove`, ale bez decyzji gościa: serwera nie rusza. */
+  discard(id: string): void;
   /** Po podaniu hasła (albo „Ponów”): wznawia wstrzymane pliki. */
   unlock(): void;
   /** Jak `unlock`, ale nic nie robi, gdy kolejka nie czeka na hasło. */
@@ -112,7 +118,8 @@ function createUploads(
     vault,
     canSend: () => server.open && server.uploadOpen,
   });
-  return { queue, limitsStore, vault, restorer, server };
+  const deletions = createServerDeletions({ eventId, token, vault });
+  return { queue, limitsStore, vault, restorer, server, deletions };
 }
 
 /**
@@ -136,8 +143,8 @@ export function UploadProvider({
   uploadOpen: boolean;
   children: React.ReactNode;
 }) {
-  const [{ queue, limitsStore, vault, restorer, server }] = useState(() =>
-    createUploads(token, eventId, serverLimits, { open, uploadOpen }),
+  const [{ queue, limitsStore, vault, restorer, server, deletions }] = useState(
+    () => createUploads(token, eventId, serverLimits, { open, uploadOpen }),
   );
   // Przed startem przejmowania plików (kolejność efektów).
   useEffect(() => {
@@ -183,11 +190,21 @@ export function UploadProvider({
 
   useEffect(() => restorer.start(), [restorer]);
 
+  // Zaległe usunięcia: przy wejściu (także po podaniu hasła).
   useEffect(() => {
-    const online = () => queue.setOnline(true);
+    if (open) void deletions.flush();
+  }, [open, deletions]);
+
+  useEffect(() => {
+    const online = () => {
+      queue.setOnline(true);
+      void deletions.flush();
+    };
     const offline = () => queue.setOnline(false);
     const returned = () => {
-      if (document.visibilityState === "visible") void restorer.resume();
+      if (document.visibilityState !== "visible") return;
+      void restorer.resume();
+      void deletions.flush();
     };
     // Zwykłe wyjście (przeładowanie, zamknięcie) to nie ubicie karty.
     const leaving = () => {
@@ -208,7 +225,7 @@ export function UploadProvider({
       window.removeEventListener("pageshow", returned);
       document.removeEventListener("visibilitychange", returned);
     };
-  }, [queue, vault, restorer]);
+  }, [queue, vault, restorer, deletions]);
 
   useVisibleInterval(() => {
     const unsure =
@@ -299,6 +316,19 @@ export function UploadProvider({
     [queue, vault, limitsStore, describe],
   );
 
+  /** Z kolejki (i z pamięci karty); zwraca usunięty plik. */
+  const drop = useCallback(
+    (id: string) => {
+      const item = queue.getSnapshot().find((entry) => entry.id === id);
+      queue.remove(id);
+      if (item?.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
+      // Załącznik zdjęty z kolejki: formularz nie może po niego wracać.
+      if (item?.payload.wish) finishWishDraft(eventId, id);
+      return item;
+    },
+    [queue, eventId],
+  );
+
   const value = useMemo<UploadsValue>(
     () => ({
       eventId,
@@ -317,12 +347,18 @@ export function UploadProvider({
         queue.retry(id);
       },
       remove: (id) => {
-        const thumbUrl = queue
-          .getSnapshot()
-          .find((item) => item.id === id)?.thumbUrl;
-        queue.remove(id);
+        const item = drop(id);
+        const { mediaId, guestId } = item?.payload ?? {};
+        deletions.remove(
+          id,
+          item?.status !== "done" && mediaId && guestId
+            ? { mediaId, guestId }
+            : undefined,
+        );
+      },
+      discard: (id) => {
+        drop(id);
         vault.remove([id]);
-        if (thumbUrl) URL.revokeObjectURL(thumbUrl);
       },
       holdAttachment: (file) => {
         const id = randomUuid();
@@ -347,6 +383,8 @@ export function UploadProvider({
       queue,
       vault,
       describe,
+      drop,
+      deletions,
     ],
   );
 

@@ -117,6 +117,7 @@ export function GalleryGrid({
   if (gallery.status === "loading") {
     content = (
       <div
+        role="status"
         aria-busy="true"
         aria-label="Ładowanie galerii"
         className="grid grid-cols-3 gap-[3px] sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]"

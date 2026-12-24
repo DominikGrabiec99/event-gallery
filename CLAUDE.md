@@ -66,6 +66,7 @@ src/
       wishes/page.tsx        # księga gości – lista
       wishes/new/page.tsx    # księga gości – nowy wpis
       wishes/[wishId]/page.tsx  # jeden wpis (cel kodów QR z księgi)
+      privacy/page.tsx       # informacja o prywatności (dostępna przed hasłem)
     admin/                   # panel admina (Cloudflare Access)
       page.tsx               # lista wydarzeń
       events/new/page.tsx
@@ -75,6 +76,7 @@ src/
       events/[id]/print/page.tsx     # karteczki na stoły (@page A6)
       events/[id]/settings/page.tsx
       events/[id]/export/page.tsx    # pobranie całego wydarzenia
+      events/[id]/delete/page.tsx    # trwałe usunięcie wydarzenia
       events/[id]/guestbook/print/page.tsx  # księga do druku / PDF (A5)
     api/
       e/[token]/...          # API gościa
@@ -94,7 +96,7 @@ src/
     api/                     # apiError() i wspólne helpery API
     validation/              # schematy Zod (feed.ts: wspólny kursor list galerii i księgi)
     guest/                   # guestId + guestName w localStorage
-    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput)
+    hooks/                   # wspólne hooki (usePolledFeed + feed-state, useStableUrls, useVisibleInterval, useNow, useAsyncAction, useBeforeUnloadWarning, useEarlyInput, useReturnFocus)
     async/                   # retryWithBackoff, chunk, mapLimit
     browser/                 # triggerDownload, image.ts (wczytanie i zmniejszanie obrazu), idb.ts, local-store.ts
     format/                  # bajty, daty, slug, odmiana liczebników
@@ -122,13 +124,15 @@ tests/
 - Klucze R2: `events/<eventId>/originals/<mediaId>.<ext>` i `events/<eventId>/thumbs/<mediaId>.jpg`.
 - Załączniki księgi gości to zwykłe rekordy `media` z `wish_id`; używaj istniejącego modułu uploadu, nie twórz drugiego. Galeria zawsze filtruje `wish_id IS NULL`.
 - Każda zmiana, przez którą treść znika lub zmienia się u gości (ukrycie, usunięcie, edycja), podbija `events.content_revision` w tym samym `db.batch`; inaczej otwarte galerie jej nie zauważą.
-- Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent`, nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
+- Dostęp gościa (token i opcjonalne hasło wydarzenia) rozstrzyga wyłącznie `src/features/events/access.ts`: nowe strony `/e/*` przez `withOpenEvent` (jedyny wyjątek: `privacy`, przez `withEventNotice`, bez kontaktu i treści przed hasłem), nowe trasy `/api/e/*` przez `getApiEvent`. `password_hash` nie opuszcza tego modułu i zapisu hasła.
 - Limity dodawania i pobierania (domyślne, zakresy) mają jedno źródło: `src/lib/validation/limits.ts`; wartości wydarzenia czytaj z `event.limits`, nie wpisuj ich na sztywno.
 - Nie wołaj `router.refresh()` w tle, gdy gość może mieć niewysłane pliki: na zerwanym łączu przeładowuje stronę i kasuje kolejkę. Dane pobieraj przez `apiFetch`.
 - Pola na stronach gościa działają przed wczytaniem skryptów (słabe Wi-Fi): kontrolowane pole i wybór pliku przejmują wczesną wartość przez `useEarlyInput`, a przycisk wysłania jest nieaktywny do hydratacji.
 - Eksport to jedyna kopia pamiątek: panel nie może pokazać kompletu, gdy cokolwiek z zakresu nie trafiło do archiwum. Trasy `/api/admin/*` zaczynają się od `requireAdmin()`.
 - Kody QR z wydrukowanej księgi prowadzą na `/e/<slug>-<token>/wishes/<wishId>`: nie zmieniaj tego adresu. W `@page` podawaj wymiary w mm dla formatów innych niż A3–A5 (Chrome nie zna A6).
 - Plik gościa znika z telefonu (IndexedDB) dopiero po potwierdzonym `complete` albo decyzji gościa. Zapis w telefonie nie może opóźniać ani psuć wysyłki, a duplikaty wyklucza serwer przez `clientUploadId`.
+- Treści wydarzenia nigdy nie kasuje automat, tylko organizator w panelu. Usuwanie działa krokami i wyłącznie przy ustawionym `deleting_at`, zawsze w obrębie jednego `event_id`.
+- Zmiana tego, co zapisujemy o gościach, wymaga poprawienia tekstu na stronie prywatności.
 - Bez `any`. Typy z Drizzle (`InferSelectModel`) i z Zod (`z.infer`).
 - Teksty UI po polsku, kod i nazwy po angielsku.
 - Bez nowych zależności bez uzasadnienia w opisie zadania.

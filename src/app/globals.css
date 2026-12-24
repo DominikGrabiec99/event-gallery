@@ -13,5 +13,53 @@
 
   body {
     @apply bg-background font-sans text-foreground;
+    /* Przy powiększonym tekście długie słowa nie rozpychają strony. */
+    overflow-wrap: break-word;
+  }
+}
+
+/*
+ * `anywhere` pozwala też zwężać nagłówek w wierszu flex (długie nazwy przy
+ * dużym tekście). Poza warstwami, bo ma wygrywać z `break-words`.
+ */
+h1,
+h2,
+h3 {
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Poza warstwami, więc wygrywa z `outline-none` komponentów: fokus z klawiatury
+ * jest zawsze pełną obwódką (sam półprzezroczysty `ring` bywa za słaby albo
+ * przycięty).
+ */
+:focus-visible,
+.peer:focus-visible ~ label {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Kafelek w przycinającym kontenerze: obwódka do środka, widoczna na zdjęciu. */
+[data-focus="inset"]:focus-visible {
+  outline: none;
+}
+
+[data-focus="inset"]:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--ring);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--background);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

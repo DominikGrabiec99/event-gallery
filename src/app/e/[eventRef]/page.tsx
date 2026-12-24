@@ -7,6 +7,8 @@ import { UploadEntry } from "@/features/upload/components/upload-entry";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { BookHeart, LayoutGrid } from "lucide-react";
+import { PrivacyLink } from "@/features/events/components/privacy-link";
+import { privacyPath } from "@/features/events/ref";
 import { formatEventDate } from "@/lib/format/date";
 import { describeUploadLimits, uploadLimits } from "@/lib/validation/limits";
 
@@ -19,7 +21,8 @@ export default function GuestStartPage({ params }: PageProps<"/e/[eventRef]">) {
   return withOpenEvent(params, (event, eventRef) => {
     const uploadOpen = isUploadOpen(event);
     const galleryLink = (
-      <Button asChild variant="outline" size="lg">
+      // Węższy odstęp: dwa przyciski obok siebie mieszczą się w jednej linii.
+      <Button asChild variant="outline" size="lg" className="has-[>svg]:px-3">
         <Link href={`/e/${eventRef}/gallery`}>
           <LayoutGrid aria-hidden />
           {uploadOpen ? "Galeria" : "Zobacz galerię"}
@@ -32,7 +35,12 @@ export default function GuestStartPage({ params }: PageProps<"/e/[eventRef]">) {
       >
         {galleryLink}
         {event.guestbookEnabled && (
-          <Button asChild variant="outline" size="lg">
+          <Button
+            asChild
+            variant="outline"
+            size="lg"
+            className="has-[>svg]:px-3"
+          >
             <Link href={`/e/${eventRef}/wishes`}>
               <BookHeart aria-hidden />
               Księga gości
@@ -48,7 +56,7 @@ export default function GuestStartPage({ params }: PageProps<"/e/[eventRef]">) {
           <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
             {guestGalleryLabel(event.type)}
           </p>
-          <h1 className="font-display text-[44px] leading-[1.05] tracking-tight">
+          <h1 className="font-display text-[2.75rem] leading-[1.05] tracking-tight break-words">
             {event.name}
           </h1>
           {event.eventDate && (
@@ -95,6 +103,7 @@ export default function GuestStartPage({ params }: PageProps<"/e/[eventRef]">) {
             {event.status !== "draft" && <div className="mt-auto">{links}</div>}
           </>
         )}
+        <PrivacyLink href={privacyPath(eventRef)} />
       </GuestPage>
     );
   });

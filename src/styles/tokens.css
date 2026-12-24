@@ -21,8 +21,14 @@
   --accent-foreground: #161616;
   --destructive: #a3361f;
   --border: #d6d3cc;
-  --input: #d6d3cc;
-  --ring: #2f4a3a;
+  /* Ramki pól i fokus: min. 3:1 z tłem (sprawdza tests/unit/a11y). */
+  --input: #8a8780;
+  --ring: #161616;
+}
+
+/* Na ciemnym tle (podgląd plików) fokus musi być jasny. */
+[data-surface="dark"] {
+  --ring: #ffffff;
 }
 
 @theme inline {

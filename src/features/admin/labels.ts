@@ -22,6 +22,10 @@ export const DONE_LABELS: Record<ModerationAction, string> = {
   delete: "Usunięto",
 };
 
+export function deletePath(eventId: string): string {
+  return `/admin/events/${eventId}/delete`;
+}
+
 export function moderationPath(
   eventId: string,
   params: { type?: ModerationType; status?: ModerationStatus; cursor?: string },

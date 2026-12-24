@@ -2,7 +2,7 @@
  * Jedyne miejsce, które decyduje o dostępie gościa do wydarzenia (strony
  * i API) i jedyne, które czyta skrót hasła.
  */
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { hashNetwork } from "@/lib/api/network";
 import type { Db } from "@/lib/db/client";
@@ -18,7 +18,10 @@ import {
 import { eventColumns } from "./queries";
 
 /** Tyle o wydarzeniu wolno pokazać komuś, kto nie podał hasła. */
-type LockedEvent = Pick<EventRecord, "id" | "token" | "name" | "type"> & {
+type LockedEvent = Pick<
+  EventRecord,
+  "id" | "token" | "name" | "type" | "retentionMonths"
+> & {
   limits: GuestLimits;
 };
 
@@ -27,11 +30,35 @@ export type GuestAccess =
   | { status: "locked"; event: LockedEvent }
   | { status: "open"; event: EventRecord };
 
+/** Jedyne dane wydarzenia dla stron widocznych także przed hasłem. */
+export type EventNotice = Pick<
+  EventRecord,
+  "name" | "type" | "retentionMonths"
+> & {
+  /** Zawsze null, dopóki gość nie podał hasła. */
+  contact: string | null;
+  locked: boolean;
+};
+
+export function toEventNotice(
+  access: Exclude<GuestAccess, { status: "missing" }>,
+): EventNotice {
+  const { name, type, retentionMonths } = access.event;
+  return {
+    name,
+    type,
+    retentionMonths,
+    contact: access.status === "open" ? access.event.organizerContact : null,
+    locked: access.status === "locked",
+  };
+}
+
+/** Wydarzenie w trakcie usuwania jest dla gości jak nieznany link. */
 async function findProtectedEvent(db: Db, token: string) {
   const [row] = await db
     .select({ ...eventColumns, passwordHash: events.passwordHash })
     .from(events)
-    .where(eq(events.token, token));
+    .where(and(eq(events.token, token), isNull(events.deletingAt)));
   if (!row) return null;
   const { passwordHash, ...event } = row;
   return { event, passwordHash };
@@ -55,7 +82,7 @@ export async function resolveGuestAccess(
   ) {
     return { status: "open", event };
   }
-  const { name, type } = event;
+  const { name, type, retentionMonths } = event;
   return {
     status: "locked",
     event: {
@@ -63,6 +90,7 @@ export async function resolveGuestAccess(
       token: event.token,
       name,
       type,
+      retentionMonths,
       limits: guestLimits(event),
     },
   };

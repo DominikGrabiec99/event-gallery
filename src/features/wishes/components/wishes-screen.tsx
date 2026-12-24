@@ -35,7 +35,7 @@ export function WishesScreen({
 }) {
   const wishes = useWishes(token, initialPage);
   const { refresh } = wishes;
-  const { items: uploads, uploadOpen, remove } = useUploads();
+  const { items: uploads, uploadOpen, discard } = useUploads();
   const now = useNow();
   const attachment = useViewedAttachment(wishes.items);
 
@@ -55,8 +55,8 @@ export function WishesScreen({
     .map((upload) => upload.id)
     .join();
   useEffect(() => {
-    if (obsolete) obsolete.split(",").forEach(remove);
-  }, [obsolete, remove]);
+    if (obsolete) obsolete.split(",").forEach(discard);
+  }, [obsolete, discard]);
   // Gdy załącznik dotrze, wpis jest już opublikowany — odświeżamy listę od razu.
   const finishedAttachments = attachments.filter(
     (upload) => upload.status === "done",
@@ -79,6 +79,7 @@ export function WishesScreen({
   if (wishes.status === "loading") {
     content = (
       <div
+        role="status"
         aria-busy="true"
         aria-label="Ładowanie księgi gości"
         className="flex flex-col gap-3"

@@ -1,4 +1,8 @@
-import type { ExportFile, SavedPack } from "@/lib/validation/export";
+import type {
+  ExportFile,
+  OutsideExport,
+  SavedPack,
+} from "@/lib/validation/export";
 import type { ExportPack } from "./packs";
 
 export type ExportState = {
@@ -9,6 +13,8 @@ export type ExportState = {
   /** Kiedy lista została sprawdzona; null = od tego czasu coś się działo. */
   checkedAt: number | null;
   files: ExportFile[];
+  /** Niedokończone rzeczy, których nie obejmuje żadna paczka. */
+  outside: OutsideExport;
   saved: SavedPack[];
   /** Skrót obecnego spisu wpisów i skróty spisów już pobranych. */
   wishes: { current: string; downloaded: string[] };
@@ -27,6 +33,7 @@ export type ExportAction =
   | {
       type: "loaded";
       files: ExportFile[];
+      outside: OutsideExport;
       saved: SavedPack[];
       wishes: ExportState["wishes"];
       checkedAt: number;
@@ -52,6 +59,7 @@ export const INITIAL_EXPORT: ExportState = {
   refreshing: false,
   checkedAt: null,
   files: [],
+  outside: { files: 0, drafts: 0 },
   saved: [],
   wishes: { current: "", downloaded: [] },
   active: null,
@@ -82,6 +90,7 @@ export function exportReducer(
         loadError: null,
         refreshing: false,
         files: action.files,
+        outside: action.outside,
         saved: action.saved,
         wishes: action.wishes,
         checkedAt: action.checkedAt,

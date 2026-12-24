@@ -6,6 +6,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLimitsStore } from "@/features/upload/limits-store";
+import { inspectMedia } from "@/features/upload/media-info";
 import { uploadNotices } from "@/features/upload/messages";
 import { UploadQueue } from "@/features/upload/queue";
 import { createUploadRestorer } from "@/features/upload/restore";
@@ -16,7 +17,7 @@ import {
 } from "@/features/upload/transport";
 import { createUploadVault } from "@/features/upload/vault";
 import { media } from "@/lib/db/schema";
-import { guestLimits } from "@/lib/validation/limits";
+import { parseEventLimits, guestLimits } from "@/lib/validation/limits";
 import {
   createTestStorage,
   seedEvent,
@@ -27,7 +28,7 @@ import { newUpload, settle } from "../../helpers/uploads";
 import { setupTestDb } from "../../helpers/setup-test-db";
 
 vi.mock("@/features/upload/media-info", () => ({
-  inspectMedia: async () => ({ thumb: new Blob(["mini"]) }),
+  inspectMedia: vi.fn(async () => ({ thumb: new Blob(["mini"]) })),
 }));
 
 type Step = "register" | "thumb" | "original" | "complete";
@@ -252,6 +253,23 @@ describe("plik zniknął z galerii", () => {
   });
 });
 
+describe("miniatura", () => {
+  it("nieudaną próbuje zrobić jeszcze raz przy ponowieniu", async () => {
+    vi.mocked(inspectMedia).mockClear();
+    vi.mocked(inspectMedia).mockResolvedValueOnce({ thumb: null });
+    // Pierwsza rejestracja nie dochodzi, więc kolejka ponawia.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(fakeFetch).mockRejectedValueOnce(new TypeError("Failed to fetch")),
+    );
+    const tab = openTab(createMemoryUploadStore());
+    add(tab);
+    await vi.waitFor(() => expect(tab.status()).toBe("done"));
+    expect(inspectMedia).toHaveBeenCalledTimes(2);
+    expect(calls).toContain("thumb");
+  });
+});
+
 describe("odmowa przez limit", () => {
   it("zachowuje plik i pozwala ponowić po podniesieniu limitu", async () => {
     const memory = createMemoryUploadStore();
@@ -374,6 +392,10 @@ describe("zawartość pliku", () => {
         next.queue.getSnapshot(),
         next.vault.getStates(),
         next.restorer.getState(),
+        guestLimits({
+          limits: parseEventLimits(null),
+          maxVideoSeconds: 60,
+        }),
       ),
     ).toEqual([{ text: "1 plik czeka na „Ponów”." }]);
     expect(calls).toEqual([]);

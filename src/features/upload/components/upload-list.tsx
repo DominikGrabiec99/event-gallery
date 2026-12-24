@@ -17,7 +17,7 @@ const STATUS_TEXT: Partial<Record<UploadStatus, string>> = {
   offline: "Czeka na internet…",
   locked: "Czeka na hasło…",
   closed: "Czeka — dodawanie zamknięte",
-  gone: "Czeka — link się zmienił",
+  gone: "Czeka — link nie działa",
 };
 
 function Thumbnail({ item }: { item: UploadItem<UploadPayload> }) {
@@ -72,7 +72,11 @@ function Actions({ item }: { item: UploadItem<UploadPayload> }) {
   const { retry, remove, unlock, limits } = useUploads();
   if (item.status === "done") {
     return (
-      <Check aria-label="Wysłano" className="size-5 shrink-0 text-primary" />
+      <Check
+        role="img"
+        aria-label="Wysłano"
+        className="size-5 shrink-0 text-primary"
+      />
     );
   }
   if (item.status === "preparing" || item.status === "uploading") return null;
@@ -94,7 +98,11 @@ function Actions({ item }: { item: UploadItem<UploadPayload> }) {
         <Button
           variant="ghost"
           size="icon"
-          aria-label={`Usuń ${item.name} z listy`}
+          aria-label={
+            item.payload.mediaId
+              ? `Usuń ${item.name} z listy i z galerii, jeśli już dotarł`
+              : `Usuń ${item.name} z listy`
+          }
           onClick={() => remove(item.id)}
         >
           <X aria-hidden />
@@ -115,7 +123,7 @@ export function UploadList() {
         <li key={item.id} className="flex items-center gap-3.5 py-3">
           <Thumbnail item={item} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="truncate text-[15px] font-medium">{item.name}</p>
+            <p className="truncate text-[0.9375rem] font-medium">{item.name}</p>
             <StatusLine item={item} />
           </div>
           <Actions item={item} />

@@ -1,7 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { createPanelEvent, saveSettings } from "../helpers/admin-events";
-import { downloadZip, onlyOn, removeSavePicker } from "../helpers/download";
+import {
+  downloadZip,
+  onlyOn,
+  removeSavePicker,
+  stubSavePicker,
+} from "../helpers/download";
 import { openGuest, tiles, uploadAsGuest, writeWish } from "../helpers/guest";
 import { listZipEntries, readZipEntry } from "../helpers/zip";
 
@@ -50,18 +55,6 @@ async function exportOfGallery(page: Page, testInfo: TestInfo, name: string) {
   );
   await openExport(page, panel);
   return panel;
-}
-
-/** Okno „Zapisz jako” zastąpione plikiem w prywatnym systemie plików (OPFS). */
-async function stubSavePicker(page: Page) {
-  await page.addInitScript(() => {
-    Object.defineProperty(window, "showSaveFilePicker", {
-      value: async ({ suggestedName }: { suggestedName: string }) => {
-        const root = await navigator.storage.getDirectory();
-        return root.getFileHandle(suggestedName, { create: true });
-      },
-    });
-  });
 }
 
 /** Pliki w OPFS: nazwa i zawartość. */

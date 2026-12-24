@@ -16,6 +16,7 @@ import { accessRequestSchema } from "@/lib/validation/password";
 import { requestEventAccess } from "../api-client";
 import { guestGalleryLabel } from "../labels";
 import { GuestPage } from "./guest-page";
+import { PrivacyLink } from "./privacy-link";
 
 type Problem = { message: string; atField?: boolean; offline?: boolean };
 
@@ -24,10 +25,12 @@ export function PasswordGate({
   token,
   name,
   type,
+  privacyHref,
 }: {
   token: string;
   name: string;
   type: EventRecord["type"];
+  privacyHref: string;
 }) {
   const router = useRouter();
   const { items, unlock } = useUploads();
@@ -75,7 +78,7 @@ export function PasswordGate({
         <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
           {guestGalleryLabel(type)}
         </p>
-        <h1 className="font-display text-[44px] leading-[1.05] tracking-tight break-words">
+        <h1 className="font-display text-[2.75rem] leading-[1.05] tracking-tight break-words">
           {name}
         </h1>
       </header>
@@ -135,6 +138,7 @@ export function PasswordGate({
           </Button>
         </div>
       </form>
+      <PrivacyLink href={privacyHref} />
     </GuestPage>
   );
 }

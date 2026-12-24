@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { BackLink } from "@/components/ui/back-link";
 import { PrintButton } from "@/features/events/components/print-button";
 import { QrCode } from "@/features/events/components/qr-code";
 import { loadAdminEvent } from "@/features/events/load";
 import { formatEventDate } from "@/lib/format/date";
 import { cn } from "@/lib/utils/cn";
+
+export const metadata: Metadata = { title: "Karteczki na stoły" };
 
 export default async function EventPrintPage({
   params,

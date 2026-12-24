@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/features/admin/auth";
 
-export const metadata = { title: "Panel wydarzeń", robots: { index: false } };
+export const metadata: Metadata = {
+  title: { default: "Panel wydarzeń", template: "%s · Panel wydarzeń" },
+  robots: { index: false },
+};
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   await requireAdmin();

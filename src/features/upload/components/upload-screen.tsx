@@ -38,7 +38,12 @@ function RemoveWaitingButton() {
         </Button>
       }
       title="Usunąć oczekujące pliki?"
-      description="Niewysłane pliki znikną z tej listy i nie trafią do galerii. W telefonie zdjęcia zostają."
+      description={
+        // Zarejestrowany plik mógł już dotrzeć: usuwamy go także z serwera.
+        waiting.some((item) => item.payload.mediaId)
+          ? "Pliki znikną z tej listy, a te, które już dotarły, także z galerii. W telefonie zdjęcia zostają."
+          : "Niewysłane pliki znikną z tej listy i nie trafią do galerii. W telefonie zdjęcia zostają."
+      }
       confirmLabel="Usuń pliki"
       // Od końca, żeby zwolnione miejsce nie startowało pliku do usunięcia.
       onConfirm={async () =>

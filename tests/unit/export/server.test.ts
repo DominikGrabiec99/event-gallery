@@ -6,7 +6,7 @@ import {
   exportWishes,
   listExportFiles,
   listExportLinks,
-  wishesStamp,
+  wishesSummary,
 } from "@/features/export/server";
 import { wishes } from "@/lib/db/schema";
 import { cursorSchema } from "@/lib/validation/feed";
@@ -251,7 +251,7 @@ describe("skrót spisu wpisów", () => {
     const event = await seedEvent(ctx.db);
     const seen: string[] = [];
     const stamp = async (unpublished = false) =>
-      wishesStamp(ctx.db, event, unpublished);
+      (await wishesSummary(ctx.db, event, unpublished)).wishesStamp;
     const changed = async () => {
       const next = await stamp();
       expect(seen).not.toContain(next);
@@ -303,8 +303,17 @@ describe("skrót spisu wpisów", () => {
   it("pełny spis obejmuje też spis widocznych", async () => {
     const event = await seedEvent(ctx.db);
     await seedWish(ctx.db, event.id, { status: "hidden" });
-    const visible = await wishesStamp(ctx.db, event, false);
-    const all = await wishesStamp(ctx.db, event, true);
+    const { wishesStamp: visible, wishesCount } = await wishesSummary(
+      ctx.db,
+      event,
+      false,
+    );
+    const { wishesStamp: all, wishesCount: allCount } = await wishesSummary(
+      ctx.db,
+      event,
+      true,
+    );
+    expect([wishesCount, allCount]).toEqual([0, 1]);
 
     expect((await exportWishes(ctx.db, event, true)).stamps).toEqual([
       all,

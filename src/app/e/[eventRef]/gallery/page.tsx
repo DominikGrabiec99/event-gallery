@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { withOpenEvent } from "@/features/events/components/open-event";
 import { BackLink } from "@/components/ui/back-link";
 import { GuestPage } from "@/features/events/components/guest-page";
@@ -7,6 +8,8 @@ import { listGallery } from "@/features/gallery/server";
 import { UploadEntry } from "@/features/upload/components/upload-entry";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
+
+export const metadata: Metadata = { title: "Galeria" };
 
 export default function GuestGalleryPage({
   params,

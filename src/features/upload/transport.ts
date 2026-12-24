@@ -264,6 +264,9 @@ export function createUploadProcessor(options: {
     if (!inspected.has(file))
       inspected.set(file, inspectMedia(file, mediaKind(mime)));
     const info = await inspected.get(file)!;
+    // Brak miniatury bywa chwilowy (np. mało pamięci): przy ponowieniu
+    // próbujemy jeszcze raz.
+    if (!info.thumb) inspected.delete(file);
     if (info.thumb && !item.thumbUrl && !signal.aborted) {
       context.setThumbUrl(URL.createObjectURL(info.thumb));
     }

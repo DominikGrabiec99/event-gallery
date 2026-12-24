@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { EventHeader } from "@/features/admin/components/event-header";
 import { ModerationView } from "@/features/admin/components/moderation-view";
 import { loadAdminEvent } from "@/features/events/load";
+
+export const metadata: Metadata = { title: "Moderacja" };
 
 export default async function EventModerationPage({
   params,

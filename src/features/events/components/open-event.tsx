@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { ResumeUploads } from "@/features/upload/components/resume-uploads";
 import { UploadNotices } from "@/features/upload/components/upload-notices";
 import type { EventRecord } from "@/lib/db/schema";
+import { toEventNotice, type EventNotice } from "../access";
 import { loadGuestEvent } from "../guest";
+import { privacyPath } from "../ref";
 import { PasswordGate } from "./password-gate";
 
 /**
@@ -22,7 +24,14 @@ export async function withOpenEvent(
       notFound();
     case "locked": {
       const { token, name, type } = access.event;
-      return <PasswordGate token={token} name={name} type={type} />;
+      return (
+        <PasswordGate
+          token={token}
+          name={name}
+          type={type}
+          privacyHref={privacyPath(eventRef)}
+        />
+      );
     }
     case "open":
       return (
@@ -34,4 +43,18 @@ export async function withOpenEvent(
         </div>
       );
   }
+}
+
+/**
+ * Strona dostępna także przed hasłem: dostaje wyłącznie `EventNotice`, nigdy
+ * rekord wydarzenia.
+ */
+export async function withEventNotice(
+  params: Promise<{ eventRef: string }>,
+  render: (notice: EventNotice, eventRef: string) => React.ReactNode,
+) {
+  const { eventRef } = await params;
+  const access = await loadGuestEvent(eventRef);
+  if (access.status === "missing") notFound();
+  return render(toEventNotice(access), eventRef);
 }

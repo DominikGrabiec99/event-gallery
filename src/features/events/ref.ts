@@ -35,6 +35,11 @@ export function eventPath(event: { slug: string; token: string }): string {
   return `/e/${event.slug}-${event.token}`;
 }
 
+/** Strona „Twoje zdjęcia i dane” (dostępna także przed hasłem). */
+export function privacyPath(eventRef: string): string {
+  return `/e/${eventRef}/privacy`;
+}
+
 const TOKEN_PATTERN = new RegExp(`^[a-z0-9]{${TOKEN_LENGTH}}$`);
 
 /** Wyciąga token z segmentu `/e/<slug>-<token>`; null, gdy format jest błędny. */

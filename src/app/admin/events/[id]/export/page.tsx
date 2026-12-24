@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { BookHeart } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -5,6 +6,8 @@ import { EventHeader } from "@/features/admin/components/event-header";
 import { loadAdminEvent } from "@/features/events/load";
 import { ExportPanel } from "@/features/export/components/export-panel";
 import { downloadLimits } from "@/lib/validation/limits";
+
+export const metadata: Metadata = { title: "Eksport" };
 
 export default async function EventExportPage({
   params,

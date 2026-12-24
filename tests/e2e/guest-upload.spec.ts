@@ -119,55 +119,58 @@ test("w szkicu wydarzenia gość nie może dodawać plików", async ({
   await expect(page.getByLabel("Dodaj zdjęcia i filmy")).toHaveCount(0);
 });
 
-test("API odrzuca wysyłkę do nieaktywnego wydarzenia i błędne dane", async ({
-  page,
-  request,
-}, testInfo) => {
-  const draftLink = await createEventViaForm(page, {
-    name: uniqueEventName(testInfo, "API szkic"),
-    activate: false,
-  });
-  const draftToken = draftLink.slice(-10);
-  const body = {
-    mime: "image/jpeg",
-    sizeBytes: 100,
-    guestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  };
+test(
+  "API odrzuca wysyłkę do nieaktywnego wydarzenia i błędne dane",
+  { tag: "@api" },
+  async ({ page, request }, testInfo) => {
+    const draftLink = await createEventViaForm(page, {
+      name: uniqueEventName(testInfo, "API szkic"),
+      activate: false,
+    });
+    const draftToken = draftLink.slice(-10);
+    const body = {
+      mime: "image/jpeg",
+      sizeBytes: 100,
+      guestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    };
 
-  const closed = await request.post(`/api/e/${draftToken}/uploads`, {
-    data: body,
-  });
-  expect(closed.status()).toBe(403);
-  expect((await closed.json()).error.code).toBe("UPLOAD_CLOSED");
+    const closed = await request.post(`/api/e/${draftToken}/uploads`, {
+      data: body,
+    });
+    expect(closed.status()).toBe(403);
+    expect((await closed.json()).error.code).toBe("UPLOAD_CLOSED");
 
-  const activeLink = await createEventViaForm(page, {
-    name: uniqueEventName(testInfo, "API"),
-  });
-  const token = activeLink.slice(-10);
-  const invalid = await request.post(`/api/e/${token}/uploads`, {
-    data: { ...body, mime: "image/gif" },
-  });
-  expect(invalid.status()).toBe(400);
-  expect((await invalid.json()).error).toMatchObject({
-    code: "VALIDATION_ERROR",
-    field: "mime",
-  });
+    const activeLink = await createEventViaForm(page, {
+      name: uniqueEventName(testInfo, "API"),
+    });
+    const token = activeLink.slice(-10);
+    const invalid = await request.post(`/api/e/${token}/uploads`, {
+      data: { ...body, mime: "image/gif" },
+    });
+    expect(invalid.status()).toBe(400);
+    expect((await invalid.json()).error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      field: "mime",
+    });
 
-  const unknown = await request.post(`/api/e/zzzzzzzzzz/uploads`, {
-    data: body,
-  });
-  expect(unknown.status()).toBe(404);
+    const unknown = await request.post(`/api/e/zzzzzzzzzz/uploads`, {
+      data: body,
+    });
+    expect(unknown.status()).toBe(404);
 
-  // Potwierdzenie bez wysłanego pliku jest odrzucane.
-  const created = await request.post(`/api/e/${token}/uploads`, { data: body });
-  expect(created.status()).toBe(201);
-  const { mediaId } = await created.json();
-  const incomplete = await request.post(
-    `/api/e/${token}/uploads/${mediaId}/complete`,
-    {
-      data: { guestId: body.guestId },
-    },
-  );
-  expect(incomplete.status()).toBe(409);
-  expect((await incomplete.json()).error.code).toBe("UPLOAD_INCOMPLETE");
-});
+    // Potwierdzenie bez wysłanego pliku jest odrzucane.
+    const created = await request.post(`/api/e/${token}/uploads`, {
+      data: body,
+    });
+    expect(created.status()).toBe(201);
+    const { mediaId } = await created.json();
+    const incomplete = await request.post(
+      `/api/e/${token}/uploads/${mediaId}/complete`,
+      {
+        data: { guestId: body.guestId },
+      },
+    );
+    expect(incomplete.status()).toBe(409);
+    expect((await incomplete.json()).error.code).toBe("UPLOAD_INCOMPLETE");
+  },
+);

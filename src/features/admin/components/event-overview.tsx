@@ -1,19 +1,23 @@
 import { Film, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { VideoBadge } from "@/features/gallery/components/video-badge";
 import { toGalleryItem } from "@/features/gallery/server";
 import { getDb } from "@/lib/db/client";
 import type { EventRecord } from "@/lib/db/schema";
+import { expiredRetention } from "@/features/events/retention";
 import { formatBytes } from "@/lib/format/bytes";
 import { MODERATION_STATUSES } from "@/lib/validation/moderation";
 import { getStorage } from "@/lib/storage";
+import { countLeftovers } from "../cleanup";
 import { estimateR2MonthlyCost, R2_PRICING } from "../cost";
 import { loadEventCounts, totalCount, type StatusCounts } from "../counts";
 import { MODERATION_STATUS_LABELS, moderationPath } from "../labels";
 import { getEventUsage, listRecentMedia } from "../stats";
+import { CleanupCard } from "./cleanup-card";
+import { RetentionReminder } from "./retention-reminder";
 
 const usd = new Intl.NumberFormat("pl-PL", {
   style: "currency",
@@ -38,14 +42,11 @@ function Stat({
   note?: React.ReactNode;
 }) {
   return (
-    <Card className="gap-1 py-4">
-      <CardContent className="flex flex-col gap-1 px-3 sm:px-4">
-        <dt className="text-sm text-muted-foreground">{label}</dt>
-        <dd className="text-xl font-semibold break-words sm:text-2xl">
-          {value}
-        </dd>
-        {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
-      </CardContent>
+    // `dt` i `dd` bezpośrednio w karcie: w `dl` wolno owinąć je tylko raz.
+    <Card className="gap-1 px-3 py-4 sm:px-4">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-xl font-semibold break-words sm:text-2xl">{value}</dd>
+      {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
     </Card>
   );
 }
@@ -61,11 +62,20 @@ export async function EventOverview({ event }: { event: EventRecord }) {
     ),
   );
   const { photo, video } = counts.media;
+  const expired = expiredRetention(event);
+  const leftovers = await countLeftovers(db, event.id);
 
   return (
     <div className="flex flex-col gap-6">
+      {expired && <RetentionReminder eventId={event.id} end={expired} />}
       {counts.pending > 0 && (
-        <Button asChild size="lg" className="self-stretch sm:self-start">
+        <Button
+          asChild
+          size="lg"
+          // Po terminie główną akcją jest eksport.
+          variant={expired ? "outline" : "default"}
+          className="self-stretch sm:self-start"
+        >
           <Link
             href={moderationPath(event.id, {
               type: counts.files.pending > 0 ? "media" : "wishes",
@@ -77,7 +87,9 @@ export async function EventOverview({ event }: { event: EventRecord }) {
         </Button>
       )}
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <CleanupCard eventId={event.id} {...leftovers} />
+
+      <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3 lg:grid-cols-3">
         <Stat
           label="Zdjęcia"
           value={totalCount(photo)}
