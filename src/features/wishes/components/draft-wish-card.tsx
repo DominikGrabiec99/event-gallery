@@ -98,7 +98,7 @@ export function DraftWishCard({
               (upload.status === "closed" &&
                 "Załącznik czeka — dodawanie zamknięte.") ||
               (upload.status === "gone" &&
-                "Załącznik czeka — link się zmienił.") ||
+                "Załącznik czeka — link nie działa.") ||
               "Wysyłanie załącznika — wpis pojawi się po jego dotarciu."}
           </p>
 

@@ -47,17 +47,20 @@ beforeAll(async () => {
 });
 afterAll(() => ctx.dispose());
 
+/** Każdy parametr ścieżki poza tokenem to identyfikator (UUID). */
+const params = (file: string, eventToken: string) =>
+  Object.fromEntries(
+    [...file.matchAll(/\[(\w+)\]/g)].map(([, name]) => [
+      name,
+      name === "token" ? eventToken : crypto.randomUUID(),
+    ]),
+  );
+
 const handlers = (file: string) =>
   api.handlers(
     file,
     (method) => new NextRequest(`http://localhost/api/e/${token}`, { method }),
-    // Każdy parametr ścieżki poza tokenem to identyfikator (UUID).
-    Object.fromEntries(
-      [...file.matchAll(/\[(\w+)\]/g)].map(([, name]) => [
-        name,
-        name === "token" ? token : crypto.randomUUID(),
-      ]),
-    ),
+    params(file, token),
   );
 
 describe("trasy gościa bez hasła", () => {
@@ -92,5 +95,30 @@ describe("trasy gościa bez hasła", () => {
       expect((await call()).status, `${method} ${file}`).not.toBe(401);
     }
     state.cookies.clear();
+  });
+});
+
+describe("trasy gościa usuwanego wydarzenia", () => {
+  it.each(api.routes)("%s: 404 od pierwszego kroku", async (file) => {
+    const event = await seedEvent(ctx.db, { deletingAt: 1 });
+    const found = await api.handlers(
+      file,
+      (method) =>
+        new NextRequest(`http://localhost/api/e/${event.token}`, {
+          method,
+          // Trasa `access` czyta treść dopiero przed wyszukaniem wydarzenia.
+          ...(file === ACCESS_ROUTE && {
+            body: JSON.stringify({ password: "dowolne" }),
+          }),
+        }),
+      params(file, event.token),
+    );
+    for (const { method, call } of found) {
+      const response = await call();
+      expect(response.status, `${method} ${file}`).toBe(404);
+      expect(await response.json()).toMatchObject({
+        error: { code: "EVENT_NOT_FOUND" },
+      });
+    }
   });
 });

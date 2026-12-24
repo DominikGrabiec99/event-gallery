@@ -32,10 +32,9 @@ export function WishModeration({
   const moderation = useModeration(attachment.viewed !== null);
 
   const moderate = (wishId: string, action: ModerationAction) =>
-    moderation.act(
-      () => callAction(() => moderateWishAction({ eventId, wishId, action })),
-      `${DONE_LABELS[action]} wpis.`,
-    );
+    moderation.act(async () => {
+      await callAction(() => moderateWishAction({ eventId, wishId, action }));
+    }, `${DONE_LABELS[action]} wpis.`);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">

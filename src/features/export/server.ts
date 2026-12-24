@@ -46,9 +46,10 @@ export function exportRoute(
     const event = idSchema.safeParse(id).success
       ? await getEventById(getDb(), id)
       : null;
-    const response = event
-      ? await handle(event, request)
-      : apiError(404, "EVENT_NOT_FOUND", "Nie znaleziono wydarzenia.");
+    const response =
+      event && event.deletingAt === null
+        ? await handle(event, request)
+        : apiError(404, "EVENT_NOT_FOUND", "Nie znaleziono wydarzenia.");
     response.headers.set("cache-control", "no-store");
     return response;
   };
@@ -265,12 +266,20 @@ export async function exportWishes(
   return { text, stamps: await Promise.all(covered.map(sha256Hex)) };
 }
 
-/** Skrót spisu, jaki powstałby teraz w wybranym zakresie. */
-export async function wishesStamp(
+/** Skrót spisu, jaki powstałby teraz w wybranym zakresie, i liczba wpisów. */
+export async function wishesSummary(
   db: Db,
   event: EventRecord,
   unpublished: boolean,
-): Promise<string> {
+): Promise<{ wishesStamp: string; wishesCount: number }> {
   const guestbook = await readGuestbook(db, event);
-  return sha256Hex(renderWishesText(event, guestbook, unpublished));
+  const exported = exportedStatuses(unpublished);
+  return {
+    wishesStamp: await sha256Hex(
+      renderWishesText(event, guestbook, unpublished),
+    ),
+    wishesCount: guestbook.records.filter((wish) =>
+      exported.includes(wish.status as ModerationStatus),
+    ).length,
+  };
 }

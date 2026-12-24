@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { expectRejectedField } from "../../helpers/schema";
 import {
   createEventSchema,
+  deleteEventSchema,
   eventSettingsSchema,
+  sameEventName,
 } from "@/lib/validation/events";
+import { contactHref } from "@/lib/validation/contact";
 
 const valid = {
   name: "Wesele Ani",
@@ -69,6 +72,8 @@ describe("eventSettingsSchema", () => {
     uploadClosesAt: "",
     ...defaultLimitFields,
     showAuthor: "on",
+    retentionMonths: "6",
+    organizerContact: "",
   };
 
   it("zamienia pola formularza na wartości", () => {
@@ -118,6 +123,8 @@ describe("limit sieci i gościa", () => {
     status: "active",
     uploadClosesAt: "",
     ...defaultLimitFields,
+    retentionMonths: "6",
+    organizerContact: "",
   };
   const parse = (guest: string, network: string) =>
     eventSettingsSchema.safeParse({
@@ -149,4 +156,92 @@ describe("data zamknięcia z niepełnym rokiem", () => {
       expect(result.error?.issues[0].message).toBe("Podaj datę i godzinę.");
     },
   );
+});
+
+describe("czas trzymania i kontakt", () => {
+  const base = {
+    id: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    name: "Wesele",
+    type: "wedding",
+    eventDate: "",
+    status: "active",
+    uploadClosesAt: "",
+    ...defaultLimitFields,
+    retentionMonths: "6",
+    organizerContact: "",
+  };
+
+  it.each(["0", "37", "1.5", "", "abc"])(
+    "odrzuca retentionMonths=%j",
+    (retentionMonths) => {
+      expectRejectedField(
+        eventSettingsSchema,
+        { ...base, retentionMonths },
+        "retentionMonths",
+      );
+    },
+  );
+
+  it.each([
+    ["", null],
+    ["   ", null],
+    ["  ania@example.com ", "ania@example.com"],
+    ["+48 600-100-200", "+48 600-100-200"],
+    ["600\u00a0100\u00a0200", "600 100 200"],
+  ])("kontakt %j → %j", (organizerContact, expected) => {
+    expect(
+      eventSettingsSchema.parse({ ...base, organizerContact }).organizerContact,
+    ).toBe(expected);
+  });
+
+  it.each([
+    "ania@",
+    "ania@example",
+    "12345678",
+    "600 100 200 wew. 3",
+    "javascript:alert(1)",
+    "a@b.pl?subject=x",
+    "zadzwoń",
+    `${"a".repeat(100)}@example.com`,
+  ])("odrzuca kontakt %j", (organizerContact) => {
+    expectRejectedField(
+      eventSettingsSchema,
+      { ...base, organizerContact },
+      "organizerContact",
+    );
+  });
+
+  it("buduje mailto: i tel:", () => {
+    expect(contactHref("ania@example.com")).toBe("mailto:ania@example.com");
+    expect(contactHref("+48 600-100-200")).toBe("tel:+48600100200");
+  });
+});
+
+describe("nazwa przy usuwaniu", () => {
+  it.each([
+    "Wesele Ani i Kuby",
+    "  wesele   ANI i kuby ",
+    "Ｗesele Ani i Kuby",
+    "Wesele\u00a0Ani i Kuby",
+  ])("przyjmuje %j", (typed) => {
+    expect(sameEventName(typed, "Wesele Ani i Kuby")).toBe(true);
+  });
+
+  it.each(["", "Wesele Ani", "Wesele Ani i Kuby!", "WeseleAni i Kuby"])(
+    "odrzuca %j",
+    (typed) => {
+      expect(sameEventName(typed, "Wesele Ani i Kuby")).toBe(false);
+    },
+  );
+
+  it("porównuje polskie litery bez wielkości", () => {
+    expect(sameEventName("ŻÓŁĆ ŁĄKA", "Żółć łąka")).toBe(true);
+    expect(sameEventName("Zolc laka", "Żółć łąka")).toBe(false);
+  });
+
+  it("schemat wymaga id i nazwy", () => {
+    const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    expectRejectedField(deleteEventSchema, { id, name: "  " }, "name");
+    expectRejectedField(deleteEventSchema, { id: "x", name: "A" }, "id");
+  });
 });

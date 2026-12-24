@@ -75,3 +75,17 @@ export function addWishesStamps(
   write(stampsKey(eventId), all, storage);
   return all;
 }
+
+/** Po usunięciu wydarzenia: pamięć o paczkach i spisach nie ma już sensu. */
+export function clearSavedPacks(
+  eventId: string,
+  storage?: Pick<Storage, "removeItem">,
+): void {
+  try {
+    for (const key of [packsKey(eventId), stampsKey(eventId)]) {
+      (storage ?? localStorage).removeItem(key);
+    }
+  } catch {
+    // Zablokowany localStorage: nie ma też czego usuwać.
+  }
+}

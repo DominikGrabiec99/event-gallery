@@ -1,6 +1,8 @@
 import { withOpenEvent } from "@/features/events/components/open-event";
 import { BackLink } from "@/components/ui/back-link";
 import { GuestPage } from "@/features/events/components/guest-page";
+import { PrivacyLink } from "@/features/events/components/privacy-link";
+import { privacyPath } from "@/features/events/ref";
 import { isUploadOpen } from "@/features/events/guest";
 import { WishForm } from "@/features/wishes/components/wish-form";
 
@@ -21,6 +23,7 @@ export default function NewWishPage({
             Dodawanie wpisów do księgi gości jest zamknięte.
           </p>
         )}
+        <PrivacyLink href={privacyPath(eventRef)} />
       </GuestPage>
     );
   });

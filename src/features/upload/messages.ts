@@ -30,11 +30,15 @@ export function durabilityMessage(items: Items, states: States): string {
   return `${KEEP_OPEN} ${count(lost, FILES)} nie ${verb} w telefonie.`;
 }
 
+const LINK_GONE =
+  "Ten link już nie działa. Organizator mógł zmienić link albo usunąć wydarzenie.";
+
 export type Notice = { text: string; canReopen?: boolean };
 
 /** Obiecujemy tylko pliki zapisane w telefonie (albo już wysłane). */
 export function staleLinkMessage(safe: number, unsaved: number): string {
-  const open = "Link się zmienił. Otwórz nowy link albo kod QR";
+  // Nie wiemy, czy link zmieniono, czy wydarzenie usunięto.
+  const open = `${LINK_GONE} Jeśli dostaniesz nowy link albo kod QR, otwórz go`;
   const promise = safe
     ? `${open}, a wyślemy ${count(safe, FILES)}.`
     : `${open}.`;

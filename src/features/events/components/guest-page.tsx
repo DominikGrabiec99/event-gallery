@@ -29,8 +29,8 @@ export function InvalidLinkView({ children }: { children?: React.ReactNode }) {
           Ten link jest nieaktualny
         </h1>
         <p className="leading-relaxed text-muted-foreground">
-          Możliwe, że organizator wygenerował nowy link. Poproś go o aktualny
-          kod QR albo link do galerii.
+          Organizator mógł zmienić link albo usunąć wydarzenie. Jeśli zmienił
+          link, poproś go o aktualny kod QR albo link do galerii.
         </p>
         {children}
       </div>

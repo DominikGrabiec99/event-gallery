@@ -56,6 +56,15 @@ export const events = sqliteTable("events", {
    * edycja, podpisy autorów) — klient przeładowuje wtedy wczytany zakres.
    */
   contentRevision: integer("content_revision").notNull().default(0),
+  /** Przez ile miesięcy po wydarzeniu organizator planuje trzymać pliki. */
+  retentionMonths: integer("retention_months").notNull().default(6),
+  /** E-mail albo telefon organizatora dla gości (strona o prywatności). */
+  organizerContact: text("organizer_contact"),
+  /**
+   * Ustawione = trwa usuwanie całego wydarzenia: goście go nie widzą, a panel
+   * pozwala tylko dokończyć usuwanie.
+   */
+  deletingAt: integer("deleting_at"),
   createdAt: integer("created_at").notNull().default(nowMs),
 });
 
@@ -158,7 +167,6 @@ export const media = sqliteTable(
     guestName: text("guest_name"),
     /** SHA-256(IP + id wydarzenia) — tylko do limitu wysyłek, bez przechowywania IP. */
     uploaderHash: text("uploader_hash").notNull(),
-    takenAt: integer("taken_at"),
     createdAt: integer("created_at").notNull().default(nowMs),
     /**
      * Kiedy plik trafił do galerii (potwierdzenie wysyłki albo akceptacja). Galeria sortuje i odświeża po tej dacie, a nie po rejestracji,

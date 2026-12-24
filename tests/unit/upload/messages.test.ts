@@ -30,6 +30,9 @@ const texts = (
     resumed: new Set(resumed.map((item) => item.id)),
   }).map((notice) => notice.text);
 
+const GONE =
+  "Ten link już nie działa. Organizator mógł zmienić link albo usunąć wydarzenie. Jeśli dostaniesz nowy link albo kod QR, otwórz go";
+
 describe("uploadNotices", () => {
   it.each([
     [1, "Wznowiono wysyłanie 1 pliku.", "Wysłano 1 zaległy plik."],
@@ -51,7 +54,7 @@ describe("uploadNotices", () => {
       "Dodawanie jest zamknięte. 2 pliki czekają na tej stronie.",
     ]);
     expect(texts(items(5, "gone"), [], 1)).toEqual([
-      "Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy 5 plików.",
+      `${GONE}, a wyślemy 5 plików.`,
       "1 plik wysyła się w innej karcie.",
     ]);
     expect(texts(items(2, "rejected", true))).toEqual([
@@ -83,10 +86,10 @@ describe("uploadNotices", () => {
   it("przy zmienionym linku obiecuje tylko zapisane", () => {
     const gone = items(3, "gone");
     expect(texts(gone, [], 0, new Map([["gone-0", "saved"]]))).toEqual([
-      "Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy 1 plik. 2 plików nie zapisaliśmy w telefonie. Dodaj je tam ponownie.",
+      `${GONE}, a wyślemy 1 plik. 2 plików nie zapisaliśmy w telefonie. Dodaj je tam ponownie.`,
     ]);
     expect(texts(items(1, "gone"), [], 0, new Map())).toEqual([
-      "Link się zmienił. Otwórz nowy link albo kod QR. 1 pliku nie zapisaliśmy w telefonie. Dodaj go tam ponownie.",
+      `${GONE}. 1 pliku nie zapisaliśmy w telefonie. Dodaj go tam ponownie.`,
     ]);
   });
 

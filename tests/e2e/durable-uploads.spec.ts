@@ -398,7 +398,7 @@ test("po zmianie linku pliki ruszają z nowego", async ({ page, context }) => {
   await guest.goto(`${guestLink}/upload`);
   await expect(
     guest.getByText(
-      "Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy 1 plik.",
+      "Jeśli dostaniesz nowy link albo kod QR, otwórz go, a wyślemy 1 plik.",
     ),
   ).toBeVisible();
   await guest.goto(`${newLink}/upload`);
@@ -443,7 +443,7 @@ test("stara karta wstrzymana po zmianie linku nie blokuje nowej", async ({
   const newLink = await rotateLink(admin, panel, guestLink);
   release();
   await expect(notices(page)).toContainText(
-    "Link się zmienił. Otwórz nowy link albo kod QR, a wyślemy 1 plik.",
+    "Jeśli dostaniesz nowy link albo kod QR, otwórz go, a wyślemy 1 plik.",
   );
 
   const fresh = await context.newPage();

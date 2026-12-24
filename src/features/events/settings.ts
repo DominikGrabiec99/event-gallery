@@ -25,6 +25,8 @@ export function toSettingsValues(event: EventRecord) {
     requireApproval: event.requireApproval,
     showAuthor: event.showAuthor,
     guestbookEnabled: event.guestbookEnabled,
+    retentionMonths: String(event.retentionMonths),
+    organizerContact: event.organizerContact ?? "",
     ...toLimitValues(event),
   };
 }

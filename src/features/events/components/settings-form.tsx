@@ -18,6 +18,7 @@ import { CheckboxField } from "./checkbox-field";
 import { keepFieldsAfterAction } from "./keep-fields";
 import { ChoiceField, EventFields } from "./event-fields";
 import { LIMIT_SECTIONS, LimitSection } from "./limit-fields";
+import { PrivacyFields } from "./privacy-fields";
 
 const SAVE_FAILED =
   "Nie udało się zapisać ustawień. Sprawdź internet i spróbuj ponownie.";
@@ -138,6 +139,13 @@ export function SettingsForm({
           onChange={(guestbookEnabled) => change({ guestbookEnabled })}
         />
       </div>
+
+      <PrivacyFields
+        values={values}
+        eventDate={values.eventDate}
+        onChange={change}
+        errors={state.fieldErrors}
+      />
 
       <div className="flex flex-col gap-3">
         {LIMIT_SECTIONS.map((section) => (

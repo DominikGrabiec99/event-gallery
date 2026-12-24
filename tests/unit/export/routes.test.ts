@@ -102,6 +102,14 @@ describe("trasy API admina", () => {
     }
   });
 
+  it.each(routes)("%s: usuwane wydarzenie to 404", async (file) => {
+    state.env = { ADMIN_DEV_BYPASS: "1" };
+    const { id } = await seedEvent(ctx.db, { deletingAt: 1 });
+    for (const { call } of await handlers(file, id)) {
+      expect((await call()).status).toBe(404);
+    }
+  });
+
   it("odrzuca złe parametry i ustawia typ pliku z wpisami", async () => {
     state.env = { ADMIN_DEV_BYPASS: "1" };
     const [files] = await handlers(

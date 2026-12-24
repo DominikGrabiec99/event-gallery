@@ -3,15 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
+import { getStorage } from "@/lib/storage";
 import { getDb } from "@/lib/db/client";
 import { idSchema } from "@/lib/validation/common";
 import type { LimitName } from "@/lib/validation/limits";
 import {
   createEventSchema,
+  deleteEventSchema,
   eventSettingsSchema,
+  type DeleteEventInput,
 } from "@/lib/validation/events";
 import { setPasswordSchema } from "@/lib/validation/password";
 import type { ActionResult } from "@/features/admin/moderation";
+import { purgeEventStep, startEventDeletion, type PurgeStep } from "./delete";
 import { hashPassword } from "./password";
 import { z } from "zod";
 import {
@@ -70,7 +74,13 @@ export async function activateEventAction(formData: FormData): Promise<void> {
 export type SettingsState = {
   fieldErrors?: Partial<
     Record<
-      "name" | "type" | "eventDate" | "uploadClosesAt" | LimitName,
+      | "name"
+      | "type"
+      | "eventDate"
+      | "uploadClosesAt"
+      | "retentionMonths"
+      | "organizerContact"
+      | LimitName,
       string[]
     >
   >;
@@ -148,4 +158,53 @@ export async function removePasswordAction(
 ): Promise<ActionResult> {
   await requireAdmin();
   return storePassword(idSchema.parse(eventId), null);
+}
+
+/** Pierwszy krok usuwania wydarzenia: od tej chwili goście go nie widzą. */
+export async function startEventDeletionAction(
+  input: DeleteEventInput,
+): Promise<ActionResult> {
+  await requireAdmin();
+  const parsed = deleteEventSchema.safeParse(input);
+  const failed = {
+    ok: false as const,
+    message: "Nazwa się nie zgadza albo wydarzenie już nie istnieje.",
+  };
+  if (!parsed.success) return failed;
+  try {
+    if (!(await startEventDeletion(getDb(), parsed.data))) return failed;
+  } catch (error) {
+    console.error("startEventDeletion failed", error);
+    return {
+      ok: false,
+      message: "Nie udało się rozpocząć usuwania. Spróbuj ponownie.",
+    };
+  }
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/**
+ * Jedna porcja usuwania. Bez `revalidatePath`: po ostatniej strona usuwanego
+ * wydarzenia zamieniłaby się w 404, zanim klient przejdzie na listę.
+ */
+export async function purgeEventStepAction(
+  eventId: string,
+): Promise<ActionResult<PurgeStep>> {
+  await requireAdmin();
+  const failed = {
+    ok: false as const,
+    message: "Nie udało się usunąć wszystkiego. Dokończ usuwanie.",
+  };
+  try {
+    const step = await purgeEventStep(
+      getDb(),
+      getStorage(),
+      idSchema.parse(eventId),
+    );
+    return step ? { ok: true, ...step } : failed;
+  } catch (error) {
+    console.error("purgeEventStep failed", error);
+    return failed;
+  }
 }

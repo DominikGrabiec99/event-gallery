@@ -15,13 +15,18 @@ const exportPath = (eventId: string) => `/api/admin/events/${eventId}/export`;
 const unpublishedParam = (unpublished: boolean) =>
   unpublished ? { unpublished: "1" } : undefined;
 
-/** Wszystkie pliki eksportu (kolejne strony listy) i skrót spisu wpisów. */
+/** Wszystkie pliki eksportu (kolejne strony listy) oraz skrót i liczba wpisów. */
 export async function requestExportFiles(
   eventId: string,
   unpublished: boolean,
-): Promise<{ files: ExportFile[]; wishesStamp: string }> {
+): Promise<{
+  files: ExportFile[];
+  wishesStamp: string;
+  wishesCount: number;
+}> {
   const files: ExportFile[] = [];
   let wishesStamp = "";
+  let wishesCount = 0;
   let cursor: string | null = null;
   do {
     const search = new URLSearchParams(unpublishedParam(unpublished));
@@ -32,9 +37,10 @@ export async function requestExportFiles(
     );
     files.push(...page.items);
     wishesStamp ||= page.wishesStamp ?? "";
+    wishesCount ||= page.wishesCount ?? 0;
     cursor = page.nextCursor;
   } while (cursor);
-  return { files, wishesStamp };
+  return { files, wishesStamp, wishesCount };
 }
 
 export function requestExportLinks(

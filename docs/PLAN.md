@@ -94,6 +94,7 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
     ): Promise<string>;
     head(key: string): Promise<{ sizeBytes: number } | null>;
     delete(keys: string[]): Promise<void>;
+    listKeys(prefix: string, limit: number): Promise<string[]>;
   }
   ```
   `LocalStorageAdapter` (dev/test, lokalny binding R2 przez `/api/dev-storage/*`) i `R2PresignedStorageAdapter` (prod). Wybór przez `STORAGE_DRIVER`.
@@ -126,6 +127,9 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | password_hash     | text null    | opcjonalne hasło wydarzenia (PBKDF2), patrz Faza 5b    |
 | created_at        | integer      | unix ms                                                |
 | content_revision  | integer      | rośnie, gdy z list gości coś znika lub się zmienia     |
+| retention_months  | integer      | 1–36, domyślnie 6 (Faza 7b-1)                          |
+| organizer_contact | text null    | e-mail albo telefon dla gości                          |
+| deleting_at       | integer null | unix ms; trwa usuwanie, goście nie widzą wydarzenia    |
 
 ### `media`
 
@@ -144,7 +148,6 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | guest_id         | text         | uuid z localStorage gościa                      |
 | guest_name       | text null    |                                                 |
 | client_upload_id | text null    | unikalny z (event_id, guest_id), Faza 7a        |
-| taken_at         | integer null | z EXIF, jeśli dostępne                          |
 | created_at       | integer      | index (event_id, created_at) do paginacji       |
 
 ### `wishes` (księga gości)
@@ -211,6 +214,9 @@ Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każ
 | GET            | `/events/:id/wishes?status`    | wpisy do moderacji                          |
 | PATCH / DELETE | `/wishes/:id`                  | ukryj / pokaż / usuń (z załącznikiem)       |
 | GET            | `/events/:id/export/files`     | `?unpublished=1&cursor=` → id i rozmiary    |
+| Action         | `startEventDeletionAction`     | `{ id, name }`, ustawia `deleting_at`       |
+| Action         | `purgeEventStepAction`         | jedna porcja usuwania → `{ done, removed }` |
+| Action         | `cleanupEventStepAction`       | jedna porcja sprzątania                     |
 | POST           | `/events/:id/export/links`     | `{ mediaIds ≤100, includeUnpublished }`     |
 | GET            | `/events/:id/export/wishes`    | `?unpublished=1` → `wpisy.txt`              |
 | GET            | `/events/:id/guestbook/photos` | świeże linki do zdjęć księgi do druku       |
@@ -225,6 +231,8 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 | #   | Ekran                    | Ścieżka                                 | Kluczowe stany                                                         |
 | --- | ------------------------ | --------------------------------------- | ---------------------------------------------------------------------- |
 | 1   | Start                    | `/e/[eventRef]`                         | link nieaktualny, upload zamknięty, hasło                              |
+| 12  | Twoje zdjęcia i dane     | `/e/[eventRef]/privacy`                 | przed hasłem bez kontaktu                                              |
+| 13  | Usuwanie wydarzenia      | `/admin/events/[id]/delete`             | stan eksportu, postęp, przerwane, błąd z ponowieniem                   |
 | 2   | Wysyłanie                | `/e/[eventRef]/upload`                  | kolejka, % per plik, „czeka na sieć”, błąd z akcją, film za długi      |
 | 3   | Galeria                  | `/e/[eventRef]/gallery`                 | pusta galeria, ładowanie, tryb zaznaczania, pasek „Zapisz w telefonie” |
 | 4   | Podgląd                  | `/e/[eventRef]/m/[id]`                  | swipe, autor + godzina, zapis, udostępnij, usuń (własne)               |
@@ -421,13 +429,28 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 - [ ] tryb prywatny i telefon z małą ilością miejsca
 - [ ] kod QR otwarty z Aparatu i ze skanera kodów (osobna przeglądarka ma osobną pamięć)
 
-### Faza 7b — Hardening i pilot
+### Faza 7b-1 — Dane i prywatność
 
-- [ ] Testy e2e głównych flow na profilach mobilnych
+- [x] Informacja dla gości `/e/[eventRef]/privacy` (także przed hasłem, wtedy bez kontaktu)
+- [x] Czas trzymania plików (1–36 mies., domyślnie 6) i kontakt organizatora w ustawieniach; przypomnienie po terminie
+- [x] Usuwanie całego wydarzenia (`/admin/events/[id]/delete`): pliki, wpisy i rekordy, porcjami, z dokończeniem po przerwaniu
+- [x] Sprzątanie osieroconych wysyłek i szkiców wpisów (karta w przeglądzie)
+
+**Zasady.** Nic z treści wydarzenia nie kasuje się automatycznie. Usuwanie wymaga przepisania nazwy, pokazuje stan eksportu w tej przeglądarce (z ukrytymi i oczekującymi), a bez potwierdzonego kompletu także świadomego potwierdzenia; tuż przed startem stan jest sprawdzany jeszcze raz.
+
+**Usuwanie.** `deleting_at` ukrywa wydarzenie przed gośćmi (strony i API jak przy nieznanym linku), eksport odpowiada 404, a panel prowadzi tylko do dokończenia. Każdy krok to jedna porcja: do 1000 obiektów spod `events/<id>/`, potem do 500 rekordów plików, potem wpisy, na końcu próby hasła i wydarzenie. Każdy krok zaczyna od listy obiektów, więc wydarzenie znika dopiero przy pustym prefiksie.
+
+**Sprzątanie** (`cleanupEventStep`, bez `getEnv()`, do crona w Fazie 8). Wysyłki `uploading`/`failed` starsze niż 45 dni są kasowane; `uploading`, który dotarł w całości, zamiast tego trafia do akceptacji (przy widocznym wpisie: ukryty). Szkic z dosłanym załącznikiem publikuje się, a szkic bez załącznika starszy niż 45 dni czeka na akceptację.
+
+Znane ograniczenie: plik wysyłany w chwili usuwania, który skończy się po ostatnim kroku, zostaje w storage bez rekordu (patrz Faza 8).
+
+**Gotowe gdy:** po usunięciu nie ma obiektów ani rekordów wydarzenia, a inne są nietknięte. ✅ Testy (`tests/unit/events/delete.test.ts`, `tests/e2e/event-delete.spec.ts`).
+
+### Faza 7b-2 — Dostępność, CI, porządki
+
+- [ ] Testy e2e głównych flow na profilach mobilnych (CI: build raz, trzy równoległe joby)
 - [ ] Audyt dostępności (axe w Playwright)
-- [ ] Polityka prywatności / informacja dla gości (RODO): gdzie trafiają pliki, jak długo, jak usunąć
 - [ ] Przegląd całego repo: `npm run knip` i `npm run dupes` czyste, usunięty martwy kod
-- [ ] Sprzątanie osieroconych rekordów `media` w stanie `uploading` i `failed` (porzucone, usunięte z kolejki i sprzed `client_upload_id` nie mają plików albo mają niepełne)
 
 ### Faza 8 — Podpięcie Cloudflare i deploy
 
@@ -450,6 +473,9 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 - [ ] Zmierzyć czas CPU sprawdzenia hasła (PBKDF2) na docelowym planie Workers — darmowy plan ma mały limit CPU
 - [ ] Domena, Cloudflare Access na `/admin*` i `/api/admin*`
 - [ ] Alert budżetowy, logi Workers
+- [ ] Cron: sprzątanie (`cleanupEventStep`) i usuwanie obiektów spod `events/<id>/`, gdy wydarzenia już nie ma (spóźniona wysyłka po usunięciu)
+- [ ] Strona prywatności: dopisać dostawcę i region przechowywania; sprawdzić, że Cloudflare nie dokłada ciasteczek ani analityki
+- [ ] Na telefonach sprawdzić, czy plik wybrany w przeglądarce zachowuje datę i lokalizację (strona prywatności mówi „mogą”)
 - [ ] Pilot na mniejszym wydarzeniu, lista poprawek
 - [ ] Test zasięgu i Wi-Fi na sali przed weselem
       **Gotowe gdy:** gość z telefonu na LTE wrzuca zdjęcie i film, a drugi telefon zapisuje je do galerii.
@@ -461,7 +487,7 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 - [ ] Kolor akcentu (obecnie `#2F4A3A`)
 - [ ] Domena
 - [x] Eksport całości: wariant (b), ZIP w przeglądarce (Faza 6b)
-- [ ] Jak długo trzymać pliki po wydarzeniu (propozycja: 6 miesięcy, potem archiwum lokalne i usunięcie z R2)
+- [x] Jak długo trzymać pliki po wydarzeniu: ustawienie wydarzenia (domyślnie 6 miesięcy). To plan organizatora i przypomnienie w panelu; po eksporcie usuwa wydarzenie sam, bez automatu
 - [ ] Księga gości: czy wpisy pokazywać też w pokazie slajdów (jeśli pokaz wejdzie do zakresu)
 - [ ] Czy filmy powyżej limitu odrzucać, czy pozwolić przyciąć w przeglądarce (trudne, raczej odrzucać z jasnym komunikatem)
 
@@ -473,6 +499,6 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 | Słaby internet na sali                                   | kolejka + retry, małe miniatury, test na miejscu, ew. Wi-Fi dla gości                                    |
 | HEIC na Androidzie/Chrome                                | brak miniatury → placeholder; oryginał zawsze zapisany                                                   |
 | Duże filmy 4K                                            | limit długości i rozmiaru (domyślnie 60 s / 200 MB) walidowany przed wysłaniem                           |
-| Koszty                                                   | limity + alert budżetowy, usuwanie po 6 mies.                                                            |
+| Koszty                                                   | limity + alert budżetowy, przypomnienie i usuwanie wydarzenia po terminie                                |
 | Wyciek linku                                             | token w linku, rotacja, opcjonalne hasło                                                                 |
 | Limity Web Share na iOS                                  | paczki po 15, dwa kroki z gestem użytkownika                                                             |

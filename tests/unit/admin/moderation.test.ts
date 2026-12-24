@@ -399,6 +399,8 @@ describe("updateEventSettings", () => {
       showAuthor: true,
       guestbookEnabled: false,
       maxVideoSeconds: 120,
+      retentionMonths: 12,
+      organizerContact: "ania@example.com",
       ...parseEventLimits(null),
     };
 

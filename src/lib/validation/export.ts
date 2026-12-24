@@ -28,6 +28,8 @@ export type ExportFilesPage = {
   nextCursor: string | null;
   /** Skrót spisu wpisów w wybranym zakresie (tylko na pierwszej stronie). */
   wishesStamp?: string;
+  /** Ile wpisów ma ten spis (tylko na pierwszej stronie). */
+  wishesCount?: number;
 };
 
 /** Nagłówek `wpisy.txt`: skróty spisów, które ten plik w sobie zawiera. */

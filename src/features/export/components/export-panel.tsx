@@ -14,6 +14,7 @@ import { formatTime } from "@/lib/format/date";
 import { formatFileCount } from "@/lib/format/plural";
 import { useClientValue } from "@/lib/hooks/use-client-value";
 import type { DownloadLimits } from "@/lib/validation/limits";
+import { hasUnconfirmedPack, wishesCoverage } from "../coverage";
 import { lostFiles, planPacks } from "../packs";
 import { MEMORY_PACK_BYTES, useExport } from "../use-export";
 import { LostFiles } from "./lost-files";
@@ -66,12 +67,9 @@ export function ExportPanel({
         active.pack,
       ].sort((a, b) => a.number - b.number)
     : packs;
-  const { current, downloaded } = state.wishes;
-  const wishesMissing =
-    downloaded.length === 0 && state.saved.length > 0 && !next;
-  const wishesOutdated =
-    state.status === "ready" &&
-    (wishesMissing || (downloaded.length > 0 && !downloaded.includes(current)));
+  const spis = wishesCoverage(state.wishes, state.saved.length > 0 && !next);
+  const wishesMissing = spis === "missing";
+  const wishesOutdated = state.status === "ready" && spis !== "current";
   const lost = lostFiles(state.files, state.saved);
   const complete =
     packs.length > 0 &&
@@ -79,9 +77,7 @@ export function ExportPanel({
     lost.length === 0 &&
     !wishesOutdated &&
     !packs.some((pack) => pack.saved?.wishesFailed);
-  const unconfirmed = state.saved.some(
-    (pack) => pack.ids.length > 0 && !pack.confirmed,
-  );
+  const unconfirmed = hasUnconfirmedPack(state.saved);
   const totalBytes = state.files.reduce((sum, file) => sum + file.sizeBytes, 0);
 
   function content() {

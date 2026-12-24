@@ -14,3 +14,8 @@ export function pluralPl(
 export function formatFileCount(count: number): string {
   return `${count} ${pluralPl(count, ["plik", "pliki", "plików"])}`;
 }
+
+/** „1 miesiąc”, „3 miesiące”, „6 miesięcy”. */
+export function formatMonthCount(count: number): string {
+  return `${count} ${pluralPl(count, ["miesiąc", "miesiące", "miesięcy"])}`;
+}

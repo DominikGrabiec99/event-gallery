@@ -58,4 +58,14 @@ export class MemoryBucket implements StorageBucket {
       this.objects.delete(key);
     }
   }
+
+  async list({ prefix, limit }: { prefix: string; limit: number }) {
+    const keys = [...this.objects.keys()]
+      .filter((key) => key.startsWith(prefix))
+      .sort();
+    return {
+      objects: keys.slice(0, limit).map((key) => ({ key })),
+      truncated: keys.length > limit,
+    };
+  }
 }

@@ -1,4 +1,4 @@
-import { CalendarPlus, ChartColumn, QrCode } from "lucide-react";
+import { CalendarPlus, ChartColumn, QrCode, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,6 +10,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { StatusNotice } from "@/components/ui/status-notice";
+import { RetentionReminder } from "@/features/admin/components/retention-reminder";
+import { deletePath } from "@/features/admin/labels";
+import { expiredRetention } from "@/features/events/retention";
 import { EventStatusBadge } from "@/features/events/components/event-status-badge";
 import { requireAdmin } from "@/features/admin/auth";
 import { formatEventMeta } from "@/features/events/labels";
@@ -27,9 +31,12 @@ function NewEventButton() {
   );
 }
 
-export default async function AdminEventsPage() {
+export default async function AdminEventsPage({
+  searchParams,
+}: PageProps<"/admin">) {
   await requireAdmin();
   const events = await listEvents(getDb());
+  const { deleted } = await searchParams;
 
   return (
     <div className="flex flex-col gap-6">
@@ -37,6 +44,11 @@ export default async function AdminEventsPage() {
         <h1 className="text-2xl font-semibold">Wydarzenia</h1>
         {events.length > 0 && <NewEventButton />}
       </div>
+
+      <StatusNotice>
+        {deleted === "1" &&
+          "Usunięto wydarzenie razem z jego plikami i wpisami."}
+      </StatusNotice>
 
       {events.length === 0 ? (
         <Empty className="border bg-background">
@@ -55,33 +67,56 @@ export default async function AdminEventsPage() {
         </Empty>
       ) : (
         <ul className="flex flex-col gap-3" aria-label="Lista wydarzeń">
-          {events.map((event) => (
-            <li key={event.id}>
-              <Card className="py-5">
-                <CardContent className="flex flex-wrap items-center gap-4">
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-base font-semibold">{event.name}</h2>
-                      <EventStatusBadge status={event.status} />
+          {events.map((event) => {
+            const deleting = event.deletingAt !== null;
+            const expired = !deleting && expiredRetention(event);
+            return (
+              <li key={event.id}>
+                <Card className="py-5">
+                  <CardContent className="flex flex-wrap items-center gap-4">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-semibold break-words">
+                          {event.name}
+                        </h2>
+                        <EventStatusBadge status={event.status} />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {formatEventMeta(event)}
+                      </p>
+                      {deleting && (
+                        <p className="text-sm font-medium text-destructive">
+                          Usuwanie nie zostało dokończone.
+                        </p>
+                      )}
                     </div>
-                    <p className="text-sm text-muted-foreground">
-                      {formatEventMeta(event)}
-                    </p>
-                  </div>
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                  >
-                    <Link href={`/admin/events/${event.id}`}>
-                      <ChartColumn aria-hidden />
-                      Otwórz panel
-                    </Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            </li>
-          ))}
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                    >
+                      {deleting ? (
+                        <Link href={deletePath(event.id)}>
+                          <Trash2 aria-hidden />
+                          Dokończ usuwanie
+                        </Link>
+                      ) : (
+                        <Link href={`/admin/events/${event.id}`}>
+                          <ChartColumn aria-hidden />
+                          Otwórz panel
+                        </Link>
+                      )}
+                    </Button>
+                    {expired && (
+                      <div className="w-full">
+                        <RetentionReminder eventId={event.id} end={expired} />
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

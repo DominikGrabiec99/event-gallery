@@ -173,3 +173,15 @@ export async function beforeScripts(
   await interact();
   release();
 }
+
+/** Układ 360 px: strona nie przewija się w poziomie. */
+export async function expectNoSideScroll(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(0);
+}

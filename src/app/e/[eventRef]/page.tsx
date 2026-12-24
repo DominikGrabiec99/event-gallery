@@ -7,6 +7,8 @@ import { UploadEntry } from "@/features/upload/components/upload-entry";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { BookHeart, LayoutGrid } from "lucide-react";
+import { PrivacyLink } from "@/features/events/components/privacy-link";
+import { privacyPath } from "@/features/events/ref";
 import { formatEventDate } from "@/lib/format/date";
 import { describeUploadLimits, uploadLimits } from "@/lib/validation/limits";
 
@@ -95,6 +97,7 @@ export default function GuestStartPage({ params }: PageProps<"/e/[eventRef]">) {
             {event.status !== "draft" && <div className="mt-auto">{links}</div>}
           </>
         )}
+        <PrivacyLink href={privacyPath(eventRef)} />
       </GuestPage>
     );
   });

@@ -1,6 +1,8 @@
 import { withOpenEvent } from "@/features/events/components/open-event";
 import { BackLink } from "@/components/ui/back-link";
 import { GuestPage } from "@/features/events/components/guest-page";
+import { PrivacyLink } from "@/features/events/components/privacy-link";
+import { privacyPath } from "@/features/events/ref";
 import { UploadScreen } from "@/features/upload/components/upload-screen";
 
 export default function GuestUploadPage({
@@ -13,6 +15,7 @@ export default function GuestUploadPage({
       </div>
       <h1 className="-mt-3 font-display text-4xl">Wysyłanie</h1>
       <UploadScreen galleryPath={`/e/${eventRef}/gallery`} />
+      <PrivacyLink href={privacyPath(eventRef)} />
     </GuestPage>
   ));
 }

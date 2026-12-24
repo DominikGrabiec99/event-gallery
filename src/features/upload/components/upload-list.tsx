@@ -17,7 +17,7 @@ const STATUS_TEXT: Partial<Record<UploadStatus, string>> = {
   offline: "Czeka na internet…",
   locked: "Czeka na hasło…",
   closed: "Czeka — dodawanie zamknięte",
-  gone: "Czeka — link się zmienił",
+  gone: "Czeka — link nie działa",
 };
 
 function Thumbnail({ item }: { item: UploadItem<UploadPayload> }) {

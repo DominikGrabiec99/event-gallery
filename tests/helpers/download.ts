@@ -32,6 +32,18 @@ export async function removeSavePicker(page: Page) {
   });
 }
 
+/** Okno „Zapisz jako” zastąpione plikiem w prywatnym systemie plików (OPFS). */
+export async function stubSavePicker(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      value: async ({ suggestedName }: { suggestedName: string }) => {
+        const root = await navigator.storage.getDirectory();
+        return root.getFileHandle(suggestedName, { create: true });
+      },
+    });
+  });
+}
+
 /** Wydarzenie z plikami wysłanymi przez gościa „Ania”; zwraca jego link. */
 export async function createGallery(
   page: Page,

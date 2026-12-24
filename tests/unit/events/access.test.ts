@@ -8,7 +8,11 @@ import {
   it,
   vi,
 } from "vitest";
-import { resolveGuestAccess, unlockEvent } from "@/features/events/access";
+import {
+  resolveGuestAccess,
+  toEventNotice,
+  unlockEvent,
+} from "@/features/events/access";
 import { ATTEMPT_LIMITS } from "@/features/events/attempts";
 import { hashPassword } from "@/features/events/password";
 import {
@@ -93,6 +97,7 @@ describe("resolveGuestAccess", () => {
         token: event.token,
         name: event.name,
         type: event.type,
+        retentionMonths: 6,
         limits: {
           photoMb: 30,
           videoMb: 200,
@@ -144,6 +149,43 @@ describe("resolveGuestAccess", () => {
     expect(await setEventPassword(ctx.db, crypto.randomUUID(), null)).toBe(
       false,
     );
+  });
+});
+
+describe("usuwane wydarzenie i dane przed hasłem", () => {
+  it("usuwane wydarzenie jest jak nieznany link, także przy haśle", async () => {
+    const open = await seedEvent(ctx.db, { deletingAt: NOW });
+    const locked = await seedEvent(ctx.db, { passwordHash, deletingAt: NOW });
+    for (const event of [open, locked]) {
+      expect(await access(event.token)).toEqual({ status: "missing" });
+      expect(await unlock(event.token)).toEqual({ status: "missing" });
+    }
+  });
+
+  it("przed hasłem strona prywatności nie dostaje kontaktu ani daty", async () => {
+    const data = {
+      organizerContact: "ania@example.com",
+      eventDate: "2028-06-17",
+      retentionMonths: 12,
+    };
+    const locked = await seedEvent(ctx.db, { ...data, passwordHash });
+    const open = await seedEvent(ctx.db, data);
+    const notice = async (token: string) => {
+      const result = await access(token);
+      if (result.status === "missing") throw new Error("brak");
+      return toEventNotice(result);
+    };
+    const shared = { name: "Test", type: "wedding", retentionMonths: 12 };
+    expect(await notice(locked.token)).toEqual({
+      ...shared,
+      contact: null,
+      locked: true,
+    });
+    expect(await notice(open.token)).toEqual({
+      ...shared,
+      contact: "ania@example.com",
+      locked: false,
+    });
   });
 });
 

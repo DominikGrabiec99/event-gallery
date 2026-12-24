@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalStorageAdapter } from "@/lib/storage/local";
 import { MemoryBucket } from "../../helpers/memory-bucket";
 
@@ -57,5 +57,30 @@ describe("LocalStorageAdapter", () => {
     await storage.delete(["a.jpg"]);
 
     expect([...bucket.objects.keys()]).toEqual(["b.jpg"]);
+  });
+
+  it("listKeys zwraca tylko klucze z prefiksem, najwyżej tyle, ile limit", async () => {
+    for (const key of ["events/a/1", "events/a/2", "events/ab/1", "inne"]) {
+      await bucket.put(key, new ArrayBuffer(1));
+    }
+    await expect(storage.listKeys("events/a/", 10)).resolves.toEqual([
+      "events/a/1",
+      "events/a/2",
+    ]);
+    await expect(storage.listKeys("events/a/", 1)).resolves.toEqual([
+      "events/a/1",
+    ]);
+  });
+
+  it("listKeys odrzuca pusty prefiks i niespójną odpowiedź bucketu", async () => {
+    await expect(storage.listKeys("", 10)).rejects.toThrow("pusty prefiks");
+    const list = vi.spyOn(bucket, "list");
+    list.mockResolvedValueOnce({
+      objects: [{ key: "events/b/1" }],
+      truncated: false,
+    });
+    await expect(storage.listKeys("events/a/", 10)).rejects.toThrow();
+    list.mockResolvedValueOnce({ objects: [], truncated: true });
+    await expect(storage.listKeys("events/a/", 10)).rejects.toThrow();
   });
 });

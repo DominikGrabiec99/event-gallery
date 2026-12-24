@@ -5,7 +5,11 @@ import { resolveRequestAccess } from "./access";
 import { parseEventRef } from "./ref";
 
 export function eventNotFound(): Response {
-  return apiError(404, "EVENT_NOT_FOUND", "Ten link jest nieaktualny.");
+  return apiError(
+    404,
+    "EVENT_NOT_FOUND",
+    "Ten link już nie działa. Organizator mógł zmienić link albo usunąć wydarzenie.",
+  );
 }
 
 /** Token ze ścieżki API (bez sluga) albo null. */

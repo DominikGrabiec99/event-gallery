@@ -51,6 +51,22 @@ export default async function EventSharePage({
         </Card>
       )}
 
+      {!event.organizerContact && (
+        <Card className="border-primary/30 py-5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm">
+              Goście nie mają do Ciebie kontaktu, np. w sprawie usunięcia
+              zdjęcia.
+            </p>
+            <Button asChild variant="outline">
+              <Link href={`/admin/events/${event.id}/settings`}>
+                Dodaj kontakt dla gości
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardContent className="flex flex-col gap-8 md:flex-row md:items-start">
           <QrCode url={guestUrl} className="mx-auto size-56 shrink-0 md:mx-0" />
