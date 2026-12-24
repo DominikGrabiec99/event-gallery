@@ -21,7 +21,10 @@ const filled = {
   ...Object.fromEntries(
     Object.entries(vars).map(([name, value]) => [
       name,
-      value.replace("<ACCOUNT_ID>", "abc123").replace("<TEAM>", "team"),
+      value
+        .replace("<ACCOUNT_ID>", "abc123")
+        .replace("<TEAM>", "team")
+        .replace("<ACCESS_AUD>", "abc123"),
     ]),
   ),
   ...Object.fromEntries(
@@ -45,6 +48,7 @@ describe("env.production", () => {
   it.each([
     ["R2_S3_ENDPOINT", "https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com"],
     ["ACCESS_TEAM_DOMAIN", "https://<TEAM>.cloudflareaccess.com"],
+    ["ACCESS_AUD", "<ACCESS_AUD>"],
   ])("z nieuzupełnionym %s aplikacja jest zamknięta", (name, placeholder) => {
     expect(configProblems({ ...filled, [name]: placeholder })).toContain(name);
   });

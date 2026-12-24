@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { ActionForm } from "@/features/admin/components/action-form";
 import { EventHeader } from "@/features/admin/components/event-header";
 import { activateEventAction } from "@/features/events/actions";
 import { CopyLinkButton } from "@/features/events/components/copy-link-button";
@@ -31,12 +32,12 @@ export default async function EventSharePage({
               Wydarzenie jest szkicem — goście zobaczą stronę, ale nie dodadzą
               jeszcze zdjęć.
             </p>
-            <form action={activateEventAction}>
+            <ActionForm action={activateEventAction}>
               <input type="hidden" name="id" value={event.id} />
               <SubmitButton pendingLabel="Aktywowanie…">
                 Aktywuj wydarzenie
               </SubmitButton>
-            </form>
+            </ActionForm>
           </CardContent>
         </Card>
       )}

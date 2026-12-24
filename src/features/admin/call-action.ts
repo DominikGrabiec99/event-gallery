@@ -1,7 +1,7 @@
 import type { ActionResult } from "./moderation";
 import { actionFailure } from "./session-check";
 
-const OFFLINE_MESSAGE =
+export const OFFLINE_MESSAGE =
   "Nie udało się połączyć z serwerem. Sprawdź internet i spróbuj ponownie.";
 
 /** Wywołanie Server Action; niepowodzenie zamienia na błąd z polskim komunikatem. */

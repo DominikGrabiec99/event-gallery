@@ -114,7 +114,8 @@ export function readUploaderHashSecret(env: object): string {
 
 const accessSchema = z.object({
   ACCESS_TEAM_DOMAIN: origin(HTTPS, ".cloudflareaccess.com"),
-  ACCESS_AUD: z.string().min(1),
+  // Bez nieuzupełnionego `<ACCESS_AUD>` z wrangler.jsonc.
+  ACCESS_AUD: z.string().regex(/^[\w-]+$/),
 });
 
 /** Cloudflare Access; wymagane zawsze, gdy nie działa lokalny bypass. */

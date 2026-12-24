@@ -119,6 +119,7 @@ test("nieznany link gościa pokazuje komunikat o nieaktualnym linku", async ({
 
 test("błąd zapisu w panelu: wygasła sesja i brak internetu to różne komunikaty", async ({
   page,
+  browserName,
 }, testInfo) => {
   const { panel } = await createPanelEvent(page, testInfo, "Sesja zapisu");
   const actions = (route: Route) =>
@@ -137,7 +138,10 @@ test("błąd zapisu w panelu: wygasła sesja i brak internetu to różne komunik
   ).toBeVisible();
 
   await page.route("**/api/admin/session", (route) =>
-    route.fulfill(ACCESS_LOGIN_REDIRECT),
+    // Playwright na WebKit nie umie podstawić przekierowania.
+    route.fulfill(
+      browserName === "webkit" ? { status: 401 } : ACCESS_LOGIN_REDIRECT,
+    ),
   );
   await save.click();
   await expect(expired).toBeVisible();
@@ -148,6 +152,15 @@ test("błąd zapisu w panelu: wygasła sesja i brak internetu to różne komunik
   await page.getByLabel(/Hasło dla gości/).fill("tajne hasło");
   await page.getByRole("button", { name: "Ustaw hasło" }).click();
   await expect(expired).toHaveCount(2);
+
+  // Okno nowego linku zostaje otwarte z komunikatem.
+  await page.unroute("**/admin/**", actions);
+  await page.goto(`${panel}/share`);
+  await page.waitForLoadState("networkidle");
+  await page.route("**/admin/**", actions);
+  await page.getByRole("button", { name: "Wygeneruj nowy link" }).click();
+  await page.getByRole("button", { name: "Tak, nowy link" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText(SESSION_EXPIRED);
 
   // Formularz nowego wydarzenia zostaje wypełniony.
   await page.unroute("**/admin/**", actions);

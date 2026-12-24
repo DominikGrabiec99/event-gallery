@@ -35,6 +35,7 @@ Wartości, które zbierzesz po drodze:
 
 - **Co zrobić:** kup domenę w Cloudflare (Domain Registration) albo dodaj istniejącą (Add a domain) i ustaw u dotychczasowego sprzedawcy serwery nazw podane przez Cloudflare. Możesz użyć subdomeny, np. `galeria.twojadomena.pl` — nie twórz dla niej ręcznie rekordu DNS, zrobi to deploy.
 - **Wyłącz dla tej domeny** (inaczej Cloudflare wstrzykuje skrypty lub zmienia stronę, a strona prywatności przestaje mówić prawdę): **Web Analytics**, **Rocket Loader**, **Email Address Obfuscation**, a także **Bot Fight Mode** (dokłada ciasteczko) **[do sprawdzenia: gdzie te przełączniki są w panelu]**.
+- **Włącz dla tej domeny „Always Use HTTPS”** (SSL/TLS → Edge Certificates) **[do sprawdzenia: miejsce w panelu]**. Bez tego pierwsze wejście po `http://` szłoby bez szyfrowania.
 - **Udało się, gdy:** domena ma w panelu status „Active”.
 
 Kody QR drukuj dopiero z docelową domeną: zmiana domeny psuje wydrukowane kody.
@@ -87,7 +88,7 @@ W `wrangler.jsonc`, tylko w `env.production`:
 
 W `r2-cors.json` w `origins` wpisz to samo co w `APP_URL` (bez ukośnika na końcu).
 
-- **Udało się, gdy:** `npm run test -- deploy-config` przechodzi.
+- **Udało się, gdy:** `npm run test -- deploy-config` przechodzi, a w `env.production` i `r2-cors.json` nie ma już `<ACCOUNT_ID>` ani `example.com` (`<TEAM>` i `<ACCESS_AUD>` uzupełnisz w kroku 8).
 
 ## 8. Cloudflare Access — logowanie do panelu (przed deployem!)
 
@@ -165,7 +166,8 @@ npx opennextjs-cloudflare deploy --env production
 - [ ] Księga gości: wpis ze zdjęciem, druk do PDF, kod QR z filmu.
 - [ ] W konsoli przeglądarki (F12) nie ma błędów „Content Security Policy”.
 - [ ] Zostaw otwartą galerię ponad godzinę: miniatury i pobieranie nadal działają.
-- [ ] Workers → `event-gallery` → Logs: nie ma logów wywołań z adresami zawierającymi token.
+- [ ] `http://galeria.example.com` samo przechodzi na `https://`.
+- [ ] Workers → `event-gallery` → Logs: otwórz wpis z żądania gościa i sprawdź, że nigdzie (także w szczegółach) nie ma adresu z tokenem wydarzenia.
 - [ ] Pozostałe punkty **[8b]** i testy na telefonach z `docs/PLAN.md`.
 
 ## 14. Jak cofnąć wersję

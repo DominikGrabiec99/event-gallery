@@ -4,17 +4,20 @@
  * prawdziwy CORS). Sprawdza podpis i ważność, pliki trzyma w tym samym
  * lokalnym bindingu. Cała reszta ruchu trafia do aplikacji.
  */
+import corsRules from "../../r2-cors.json";
 import app from "../../src/worker";
 import { verifyPresigned } from "../helpers/sigv4";
 
 const APP_ORIGIN = "http://localhost:3000";
 
-/** To samo, co produkcyjna reguła CORS bucketu. */
+const [rule] = corsRules.rules;
+
+/** Produkcyjna reguła CORS bucketu, tylko z adresem testowym. */
 const CORS = {
   "access-control-allow-origin": APP_ORIGIN,
-  "access-control-allow-methods": "PUT, GET, HEAD",
-  "access-control-allow-headers": "content-type",
-  "access-control-expose-headers": "content-length, etag",
+  "access-control-allow-methods": rule.allowed.methods.join(", "),
+  "access-control-allow-headers": rule.allowed.headers.join(", "),
+  "access-control-expose-headers": rule.exposeHeaders.join(", "),
   vary: "origin",
 };
 
