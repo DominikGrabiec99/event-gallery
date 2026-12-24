@@ -50,10 +50,10 @@ export function DraftWishCard({
   return (
     <article className="flex flex-col gap-3 rounded-lg border border-dashed bg-background p-4">
       <header className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">{draft.guestName}</h2>
+        <h2 className="text-[0.9375rem] font-semibold">{draft.guestName}</h2>
         <span className="text-xs text-muted-foreground">Twój wpis</span>
       </header>
-      <p className="text-[15px] leading-relaxed break-words whitespace-pre-line">
+      <p className="text-[0.9375rem] leading-relaxed break-words whitespace-pre-line">
         {draft.body}
       </p>
 

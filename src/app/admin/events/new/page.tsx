@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EventForm } from "@/features/events/components/event-form";
 import { requireAdmin } from "@/features/admin/auth";
 import { getAppOrigin } from "@/lib/http/origin";
+
+export const metadata: Metadata = { title: "Nowe wydarzenie" };
 
 export default async function NewEventPage() {
   await requireAdmin();

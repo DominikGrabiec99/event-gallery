@@ -3,6 +3,12 @@ import { durabilityMessage, uploadNotices } from "@/features/upload/messages";
 import type { UploadItem, UploadStatus } from "@/features/upload/queue";
 import type { UploadPayload } from "@/features/upload/transport";
 import type { SaveState } from "@/features/upload/vault";
+import { parseEventLimits, guestLimits, MB } from "@/lib/validation/limits";
+
+const LIMITS_NOW = guestLimits({
+  limits: parseEventLimits(null),
+  maxVideoSeconds: 60,
+});
 
 const items = (count: number, status: UploadStatus, unclaimed = false) =>
   Array.from(
@@ -24,11 +30,16 @@ const texts = (
   elsewhere = 0,
   saved = states(list, "saved"),
 ) =>
-  uploadNotices(list, saved, {
-    elsewhere,
-    elsewhereShrunk: false,
-    resumed: new Set(resumed.map((item) => item.id)),
-  }).map((notice) => notice.text);
+  uploadNotices(
+    list,
+    saved,
+    {
+      elsewhere,
+      elsewhereShrunk: false,
+      resumed: new Set(resumed.map((item) => item.id)),
+    },
+    LIMITS_NOW,
+  ).map((notice) => notice.text);
 
 const GONE =
   "Ten link już nie działa. Organizator mógł zmienić link albo usunąć wydarzenie. Jeśli dostaniesz nowy link albo kod QR, otwórz go";
@@ -68,16 +79,25 @@ describe("uploadNotices", () => {
     const refused = items(2, "rejected").map((item) => ({
       ...item,
       limit: {},
+      sizeBytes: 40 * MB,
+      payload: { mime: "image/jpeg" as const } as UploadPayload,
     }));
     expect(texts(refused)).toEqual(["2 pliki przekraczają limit wydarzenia."]);
+    // Po podniesieniu limitu ten, który się mieści, czeka na „Ponów”.
+    refused[0].sizeBytes = 20 * MB;
+    expect(texts(refused)).toEqual([
+      "1 plik czeka na „Ponów”.",
+      "1 plik przekracza limit wydarzenia.",
+    ]);
   });
 
   it("malejąca liczba plików w innej karcie: bez liczby", () => {
-    const notices = uploadNotices([], new Map(), {
-      elsewhere: 1,
-      elsewhereShrunk: true,
-      resumed: new Set(),
-    });
+    const notices = uploadNotices(
+      [],
+      new Map(),
+      { elsewhere: 1, elsewhereShrunk: true, resumed: new Set() },
+      LIMITS_NOW,
+    );
     expect(notices).toEqual([
       { text: "Reszta plików wysyła się w innej karcie." },
     ]);

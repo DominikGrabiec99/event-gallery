@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,8 @@ import { PasswordSettings } from "@/features/events/components/password-settings
 import { SettingsForm } from "@/features/events/components/settings-form";
 import { loadAdminEvent } from "@/features/events/load";
 import { toSettingsValues } from "@/features/events/settings";
+
+export const metadata: Metadata = { title: "Ustawienia" };
 
 export default async function EventSettingsPage({
   params,

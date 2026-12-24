@@ -25,6 +25,10 @@ export function downloadFile(
 export const onlyOn = (testInfo: TestInfo, project: "desktop" | "pixel") =>
   test.skip(testInfo.project.name !== project, `Tylko ${project}`);
 
+/** Telefony: Web Share działa i na iPhonie, i na Androidzie. */
+export const onlyOnPhones = (testInfo: TestInfo) =>
+  test.skip(testInfo.project.name === "desktop", "Tylko telefony");
+
 /** Bez okna „Zapisz jako” — ZIP pobiera się jak zwykły plik. */
 export async function removeSavePicker(page: Page) {
   await page.addInitScript(() => {

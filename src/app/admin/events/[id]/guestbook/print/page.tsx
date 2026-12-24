@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ import {
 } from "@/lib/format/date";
 import { pluralPl } from "@/lib/format/plural";
 import { getStorage } from "@/lib/storage";
+
+export const metadata: Metadata = { title: "Księga gości do druku" };
 
 export default async function GuestbookPrintPage({
   params,

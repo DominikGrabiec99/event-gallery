@@ -4,7 +4,10 @@ import "@fontsource/instrument-serif";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Galeria wydarzenia",
+  title: {
+    default: "Galeria wydarzenia",
+    template: "%s · Galeria wydarzenia",
+  },
   description: "Zdjęcia, filmy i życzenia od gości w jednym miejscu.",
 };
 

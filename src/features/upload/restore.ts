@@ -269,6 +269,11 @@ export function createUploadRestorer(options: {
         ? vault.isForeign(record)
         : found.removed.has(item.id);
       if (lost) queue.remove(item.id);
+      // Magazyn wyczyszczony bez śladu: nie obiecujemy już, że plik poczeka.
+      else if (!record && vault.getStates().get(item.id) === "saved") {
+        item.payload.stored = false;
+        vault.adopt(item.id, false);
+      }
     }
   }
 

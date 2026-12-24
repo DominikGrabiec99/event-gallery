@@ -5,21 +5,21 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field-error";
 import { StatusNotice } from "@/components/ui/status-notice";
-import { useCleanup } from "@/features/admin/use-cleanup";
+import type { useCleanup } from "@/features/admin/use-cleanup";
 
 /** Ratunek przed usunięciem: to, co dotarło w całości, trafia do eksportu. */
 export function RecoverOutside({
-  eventId,
+  recovery,
   outside,
   onRecovered,
 }: {
-  eventId: string;
+  /** Stan trzyma rodzic: w trakcie odzyskiwania blokuje usuwanie. */
+  recovery: ReturnType<typeof useCleanup>;
   /** Jest coś spoza eksportu. */
   outside: boolean;
   onRecovered: () => void;
 }) {
   const router = useRouter();
-  const recovery = useCleanup(eventId, true);
   const { totals, finished } = recovery;
 
   async function start() {

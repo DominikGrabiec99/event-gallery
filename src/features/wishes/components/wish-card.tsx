@@ -24,7 +24,7 @@ function AttachmentThumb({
       type="button"
       onClick={onOpen}
       aria-label={label}
-      className="relative block aspect-[4/3] w-full overflow-hidden rounded-md bg-secondary focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:outline-none"
+      className="relative block aspect-[4/3] w-full overflow-hidden rounded-md bg-secondary"
     >
       {attachment.thumbUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- miniatura z presigned URL storage
@@ -61,6 +61,7 @@ function AttachmentStage({ attachment }: { attachment: GalleryItem }) {
   const hydrated = useClientValue(() => true, false);
   return (
     <div
+      data-surface="dark"
       className="relative flex max-h-[70dvh] min-h-60 w-full items-center justify-center overflow-hidden rounded-md bg-neutral-950 text-white"
       style={{ aspectRatio: width && height ? width / height : 4 / 3 }}
     >
@@ -101,7 +102,7 @@ export function WishCard({
       className={cn("flex flex-col gap-3 rounded-lg bg-muted p-4", className)}
     >
       <header className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[15px] font-semibold break-words">
+        <h2 className="text-[0.9375rem] font-semibold break-words">
           {wish.guestName}
         </h2>
         <span className="shrink-0 text-xs text-muted-foreground">
@@ -109,7 +110,7 @@ export function WishCard({
           {wish.edited && " · edytowano"}
         </span>
       </header>
-      <p className="text-[15px] leading-relaxed break-words whitespace-pre-line text-foreground/90">
+      <p className="text-[0.9375rem] leading-relaxed break-words whitespace-pre-line text-foreground/90">
         {wish.body}
       </p>
       {wish.attachment &&

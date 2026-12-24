@@ -174,14 +174,13 @@ export async function beforeScripts(
   release();
 }
 
-/** Układ 360 px: strona nie przewija się w poziomie. */
+/**
+ * Układ 360 px: strona nie przewija się w poziomie. Porównujemy z szerokością
+ * okna, bo na profilu telefonu `innerWidth` rośnie razem z treścią.
+ */
 export async function expectNoSideScroll(page: Page): Promise<void> {
   await page.setViewportSize({ width: 360, height: 740 });
   await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      ),
-    )
-    .toBeLessThanOrEqual(0);
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(360);
 }

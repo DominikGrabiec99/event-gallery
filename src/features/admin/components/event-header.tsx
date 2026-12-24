@@ -36,14 +36,16 @@ export async function EventHeader({
         </div>
         <p className="text-muted-foreground">{formatEventMeta(event)}</p>
       </div>
-      <nav aria-label="Wydarzenie" className="grid grid-cols-2 gap-2 sm:flex">
+      {/* Na telefonie po dwa w wierszu, a przy dużym tekście po jednym. */}
+      <nav
+        aria-label="Wydarzenie"
+        className="flex flex-wrap gap-2 max-sm:*:flex-1 max-sm:*:basis-32"
+      >
         {SECTIONS.map((section) => (
           <Button
             key={section.id}
             asChild
             variant={section.id === current ? "default" : "outline"}
-            // Nieparzysta ostatnia pozycja zajmuje na telefonie cały wiersz.
-            className="max-sm:last:odd:col-span-2"
           >
             <Link
               href={`/admin/events/${event.id}${section.path}`}

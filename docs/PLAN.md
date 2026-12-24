@@ -63,7 +63,7 @@ Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem,
 | Galeria         | polling co 15 s, paginacja kursorowa po 60 elementów                                          |
 | Pobieranie      | telefon: Web Share API w paczkach; komputer: ZIP w przeglądarce (`client-zip`, bez kompresji) |
 | Wpis w księdze  | max 1 załącznik (zdjęcie lub film, te same limity co w galerii); edycja/usunięcie do 15 min   |
-| Linki do plików | presigned GET, ważne 1 h, z `response-content-disposition`                                    |
+| Linki do plików | w produkcji presigned GET, ważne 1 h, z `response-content-disposition` (Faza 8)               |
 | Koszt docelowy  | R2: 10 GB gratis, potem ~$0.015/GB-mies.; egress darmowy                                      |
 
 ---
@@ -72,16 +72,18 @@ Pilot: mniejsze wydarzenie (np. urodziny) co najmniej 2 miesiące przed weselem,
 
 ```
 Telefon gościa ──(1) POST /api/e/:token/uploads ─────────► Worker (Next.js)
-               ◄─ presigned PUT (original + thumb) ─────────  │ D1: media(status=uploading)
+               ◄─ adresy PUT (oryginał + miniatura) ────────  │ D1: media(status=uploading)
                ──(2) PUT pliku ────────────────────────────► R2
                ──(3) POST /api/e/:token/uploads/:id/complete ► Worker: HEAD w R2, status=visible|pending
-Galeria        ──    GET /api/e/:token/media?cursor= ───────► Worker: D1 + presigned GET
+Galeria        ──    GET /api/e/:token/media?cursor= ───────► Worker: D1 + adresy GET
                ──    GET plików ────────────────────────────► R2 (bezpośrednio)
 Admin          ──    /admin/* (Cloudflare Access) ──────────► Worker: D1 + R2
 ```
 
+Lokalnie (do Fazy 8) kroki „do R2” obsługuje Worker przez `/api/dev-storage/*`.
+
 - Worker nigdy nie przesyła bajtów plików w produkcji, tylko podpisuje URL-e.
-- Dostęp do plików wyłącznie przez interfejs `StorageAdapter` (`src/lib/storage`):
+- Dostęp do plików wyłącznie przez interfejs `StorageAdapter` (`src/lib/storage/types.ts`):
   ```ts
   interface StorageAdapter {
     createUploadTarget(
@@ -97,11 +99,10 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
     listKeys(prefix: string, limit: number): Promise<string[]>;
   }
   ```
-  `LocalStorageAdapter` (dev/test, lokalny binding R2 przez `/api/dev-storage/*`) i `R2PresignedStorageAdapter` (prod). Wybór przez `STORAGE_DRIVER`.
+  Dziś istnieje `LocalStorageAdapter` (dev/test, lokalny binding R2 przez `/api/dev-storage/*`); `R2PresignedStorageAdapter` (prod, presign przez `aws4fetch`) powstaje w Fazie 8. Wybór przez `STORAGE_DRIVER`.
 - Do Fazy 8 wszystko działa lokalnie (Wrangler emuluje D1 i R2), bez konta Cloudflare.
-- R2 bucket prywatny; CORS pozwala na PUT/GET/HEAD z domeny aplikacji.
-- Bindings: `DB` (D1), `MEDIA` (R2); sekrety S3 do presignu (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`) w `.dev.vars` / Wrangler secrets.
-- Presign: `aws4fetch` (lekki, działa w Workers).
+- Bindings: `DB` (D1), `MEDIA` (R2). W Fazie 8: bucket prywatny, CORS na PUT/GET/HEAD z domeny aplikacji, sekrety S3 do presignu (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`) przez Wrangler secrets.
+- Niewysłane pliki czekają w IndexedDB telefonu (Faza 7a).
 
 ---
 
@@ -123,6 +124,7 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | require_approval  | integer      | bool, domyślnie 0                                      |
 | show_author       | integer      | bool, domyślnie 1                                      |
 | max_video_seconds | integer      | domyślnie 60                                           |
+| guestbook_enabled | integer      | bool, domyślnie 1                                      |
 | limits            | text null    | JSON tylko z limitami różnymi od domyślnych (sekcja 2) |
 | password_hash     | text null    | opcjonalne hasło wydarzenia (PBKDF2), patrz Faza 5b    |
 | created_at        | integer      | unix ms                                                |
@@ -148,7 +150,10 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | guest_id         | text         | uuid z localStorage gościa                      |
 | guest_name       | text null    |                                                 |
 | client_upload_id | text null    | unikalny z (event_id, guest_id), Faza 7a        |
-| created_at       | integer      | index (event_id, created_at) do paginacji       |
+| uploader_hash    | text         | skrót adresu sieci, tylko do limitu wysyłek     |
+| wish_id          | text null    | załącznik wpisu w księdze gości                 |
+| created_at       | integer      | unix ms                                         |
+| published_at     | integer null | wejście do galerii (kursor i odświeżanie listy) |
 
 ### `wishes` (księga gości)
 
@@ -172,7 +177,7 @@ Admin          ──    /admin/* (Cloudflare Access) ────────�
 | network_hash | text    | SHA-256(IP + id); index (network_hash, created_at) |
 | created_at   | integer | unix ms; wpisy starsze niż 1 h są usuwane          |
 
-Załącznik jest wskazywany od strony `media`: kolumna `media.wish_id text null` (bez osobnego `wishes.media_id`). Wpis z załącznikiem powstaje jako `draft`, a publikuje się, gdy upload załącznika się zakończy (albo gość wybierze „Opublikuj bez załącznika”). Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze. W `events` dochodzi `guestbook_enabled integer` (domyślnie 1).
+Załącznik jest wskazywany od strony `media` (`media.wish_id`, bez osobnego `wishes.media_id`). Wpis z załącznikiem powstaje jako `draft`, a publikuje się, gdy upload załącznika się zakończy (albo gość wybierze „Opublikuj bez załącznika”). Załączniki wpisów idą tym samym flow uploadu, ale **nie pokazują się w galerii** (filtr `wish_id IS NULL`); widać je tylko w księdze.
 
 Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran „Link nieaktualny”.
 
@@ -182,45 +187,49 @@ Rotacja tokenu (nowy link) = update `events.token`; stare linki zwracają ekran 
 
 ### Gość (`/api/e/:token/...`)
 
-| Metoda         | Ścieżka                   | Opis                                                                                                  |
-| -------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| POST           | `/access`                 | `{ password }` → 204 + ciasteczko dostępu (bez hasła w wydarzeniu: 204 bez ciasteczka)                |
-| GET            | `/`                       | dane wydarzenia do ekranu startowego (name, date, limity, uploadOpen)                                 |
-| POST           | `/uploads`                | `{ mime, sizeBytes, durationS?, guestId, guestName?, clientUploadId? }`, odpowiedź w Fazie 7a         |
-| POST           | `/uploads/:id/complete`   | weryfikuje obiekt w R2 (HEAD), ustawia status                                                         |
-| GET            | `/media?cursor&kind&mine` | lista z presigned URL-ami miniatur i oryginałów                                                       |
-| DELETE         | `/media/:id`              | tylko gdy `guestId` się zgadza                                                                        |
-| POST           | `/downloads`              | `{ mediaIds (max 100) }` → linki `attachment` z nazwami + `missingIds`; 403 `DOWNLOAD_DISABLED`       |
-| GET            | `/limits`                 | aktualne limity pliku i długość wpisu (`no-store`)                                                    |
-| GET            | `/wishes?cursor`          | lista wpisów z presigned URL-ami załączników                                                          |
-| POST           | `/wishes`                 | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
-| POST           | `/wishes/:id/publish`     | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
-| PATCH / DELETE | `/wishes/:id`             | tylko autor (`guestId`), do 15 min od utworzenia                                                      |
+| Metoda         | Ścieżka                              | Opis                                                                                                  |
+| -------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| POST           | `/access`                            | `{ password }` → 204 + ciasteczko dostępu (bez hasła w wydarzeniu: 204 bez ciasteczka)                |
+| POST           | `/uploads`                           | `{ mime, sizeBytes, durationS?, guestId, guestName?, clientUploadId? }`, odpowiedź w Fazie 7a         |
+| POST           | `/uploads/:mediaId/complete`         | weryfikuje obiekt w storage (HEAD), ustawia status                                                    |
+| GET            | `/media?filter&guestId&cursor&since` | lista z adresami miniatur i oryginałów                                                                |
+| DELETE         | `/media/:mediaId`                    | tylko gdy `guestId` się zgadza                                                                        |
+| POST           | `/downloads`                         | `{ mediaIds (max 100) }` → linki `attachment` z nazwami + `missingIds`; 403 `DOWNLOAD_DISABLED`       |
+| GET            | `/limits`                            | aktualne limity pliku i długość wpisu (`no-store`)                                                    |
+| GET            | `/wishes?guestId&cursor&since`       | lista wpisów z adresami załączników                                                                   |
+| POST           | `/wishes`                            | `{ guestId, guestName, body, withAttachment }`; z załącznikiem → `draft`, potem `/uploads` z `wishId` |
+| POST           | `/wishes/:wishId/publish`            | publikuje szkic bez załącznika (gdy upload się nie udał)                                              |
+| PATCH / DELETE | `/wishes/:wishId`                    | tylko autor (`guestId`), do 15 min od utworzenia                                                      |
+
+Dane ekranów (nazwa, data, czy można dodawać) strony `/e/*` czytają na serwerze, bez osobnej trasy.
 
 Gdy wydarzenie ma hasło, wszystkie trasy poza `/access` wymagają ciasteczka dostępu (inaczej 401 `PASSWORD_REQUIRED`); wymusza to `getApiEvent`. `/access` odpowiada też: 401 `WRONG_PASSWORD` (`field: password`), 429 `RATE_LIMITED`, 404 `EVENT_NOT_FOUND`, 400 `VALIDATION_ERROR`.
 
 ### Admin
 
-Od Fazy 1 admin działa na **Server Actions** (`src/features/*/actions.ts`, każda z `requireAdmin()`), a nie na REST. Poniższa tabela opisuje operacje; trasy `/api/admin/*` powstaną tylko tam, gdzie będą potrzebne (np. eksport).
+Mutacje to **Server Actions** (`src/features/*/actions.ts`, każda z `requireAdmin()`), odczyty robią strony `/admin/*` na serwerze.
 
-| Metoda         | Ścieżka                        | Opis                                        |
-| -------------- | ------------------------------ | ------------------------------------------- |
-| GET/POST       | `/events`                      | lista / utworzenie                          |
-| GET/PATCH      | `/events/:id`                  | szczegóły + statystyki / ustawienia, status |
-| POST           | `/events/:id/rotate-token`     | nowy link                                   |
-| GET            | `/events/:id/media?status`     | lista do moderacji                          |
-| PATCH          | `/media/:id`                   | `{ status: visible / hidden }`              |
-| DELETE         | `/media/:id`                   | usuwa wiersz i oba obiekty z R2             |
-| GET            | `/events/:id/wishes?status`    | wpisy do moderacji                          |
-| PATCH / DELETE | `/wishes/:id`                  | ukryj / pokaż / usuń (z załącznikiem)       |
-| GET            | `/events/:id/export/files`     | `?unpublished=1&cursor=` → id i rozmiary    |
-| Action         | `startEventDeletionAction`     | `{ id, name }`, ustawia `deleting_at`       |
-| Action         | `purgeEventStepAction`         | jedna porcja usuwania → `{ done, removed }` |
-| Action         | `cleanupEventStepAction`       | jedna porcja sprzątania                     |
-| POST           | `/events/:id/export/links`     | `{ mediaIds ≤100, includeUnpublished }`     |
-| GET            | `/events/:id/export/wishes`    | `?unpublished=1` → `wpisy.txt`              |
-| GET            | `/events/:id/guestbook/photos` | świeże linki do zdjęć księgi do druku       |
-| GET            | `/events/:id/usage`            | suma bajtów, liczby, szacowany koszt        |
+| Akcja                                         | Co robi                                      |
+| --------------------------------------------- | -------------------------------------------- |
+| `createEventAction`                           | nowe wydarzenie                              |
+| `updateSettingsAction`, `activateEventAction` | ustawienia i status                          |
+| `setPasswordAction`, `removePasswordAction`   | hasło wydarzenia                             |
+| `rotateTokenAction`                           | nowy link                                    |
+| `moderateMediaAction`, `moderateWishAction`   | pokaż / ukryj / usuń (z obiektami w storage) |
+| `startEventDeletionAction`                    | `{ id, name }`, ustawia `deleting_at`        |
+| `purgeEventStepAction`                        | jedna porcja usuwania → `{ done, removed }`  |
+| `cleanupEventStepAction`                      | jedna porcja sprzątania                      |
+
+Trasy REST istnieją tylko dla pobierania w przeglądarce (`/api/admin/events/:id/...`):
+
+| Metoda | Ścieżka             | Opis                                                  |
+| ------ | ------------------- | ----------------------------------------------------- |
+| GET    | `/export/files`     | `?unpublished=1&cursor=` → id i rozmiary, skrót spisu |
+| POST   | `/export/links`     | `{ mediaIds ≤100, includeUnpublished }`               |
+| GET    | `/export/wishes`    | `?unpublished=1` → `wpisy.txt`                        |
+| GET    | `/guestbook/photos` | świeże linki do zdjęć księgi do druku                 |
+
+`GET /api/health` sprawdza bazę i storage.
 
 Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`, `EDIT_WINDOW_CLOSED`, `EVENT_NOT_FOUND`, `UPLOAD_CLOSED`, `FILE_TOO_LARGE`, `VIDEO_TOO_LONG`, `UNSUPPORTED_TYPE`, `RATE_LIMITED`, `PASSWORD_REQUIRED`, `WRONG_PASSWORD`.
 
@@ -228,21 +237,24 @@ Błędy: `{ error: { code, message, field? } }`. Kody m.in. `GUESTBOOK_DISABLED`
 
 ## 6. Ekrany (zgodnie z designem)
 
-| #   | Ekran                    | Ścieżka                                 | Kluczowe stany                                                         |
-| --- | ------------------------ | --------------------------------------- | ---------------------------------------------------------------------- |
-| 1   | Start                    | `/e/[eventRef]`                         | link nieaktualny, upload zamknięty, hasło                              |
-| 12  | Twoje zdjęcia i dane     | `/e/[eventRef]/privacy`                 | przed hasłem bez kontaktu                                              |
-| 13  | Usuwanie wydarzenia      | `/admin/events/[id]/delete`             | stan eksportu, postęp, przerwane, błąd z ponowieniem                   |
-| 2   | Wysyłanie                | `/e/[eventRef]/upload`                  | kolejka, % per plik, „czeka na sieć”, błąd z akcją, film za długi      |
-| 3   | Galeria                  | `/e/[eventRef]/gallery`                 | pusta galeria, ładowanie, tryb zaznaczania, pasek „Zapisz w telefonie” |
-| 4   | Podgląd                  | `/e/[eventRef]/m/[id]`                  | swipe, autor + godzina, zapis, udostępnij, usuń (własne)               |
-| 5   | Galeria desktop          | ta sama ścieżka, layout responsywny     | filtry, autor, ZIP zaznaczonych, ZIP całości                           |
-| 6   | Panel wydarzenia         | `/admin/events/[id]`                    | statystyki, R2 usage, ostatnio dodane, ustawienia                      |
-| 8   | Księga gości – lista     | `/e/[eventRef]/wishes`                  | pusta księga, ładowanie, odtwarzanie filmu w karcie                    |
-| 9   | Księga gości – nowy wpis | `/e/[eventRef]/wishes/new`              | walidacja, upload załącznika z postępem, edycja 15 min                 |
-| 10  | Wpis z kodu QR           | `/e/[eventRef]/wishes/[wishId]`         | wpis niedostępny (404), hasło                                          |
-| 11  | Księga do druku          | `/admin/events/[id]/guestbook/print`    | przygotowywanie zdjęć, błąd z ponowieniem, brak widocznych wpisów      |
-| 7   | Wydarzenia + link/QR     | `/admin`, `/admin/events/new`, `/share` | live podgląd linku i QR, rotacja tokenu, druk                          |
+| #   | Ekran                    | Ścieżka                                    | Kluczowe stany                                                         |
+| --- | ------------------------ | ------------------------------------------ | ---------------------------------------------------------------------- |
+| 1   | Start                    | `/e/[eventRef]`                            | link nieaktualny, upload zamknięty, hasło                              |
+| 2   | Wysyłanie                | `/e/[eventRef]/upload`                     | kolejka, % per plik, „czeka na sieć”, błąd z akcją, film za długi      |
+| 3   | Galeria                  | `/e/[eventRef]/gallery`                    | pusta galeria, ładowanie, tryb zaznaczania, pasek „Zapisz w telefonie” |
+| 4   | Podgląd                  | dialog w galerii, `?m=<mediaId>`           | swipe, autor + godzina, zapis, udostępnij, usuń (własne)               |
+| 5   | Galeria desktop          | ta sama ścieżka, layout responsywny        | filtry, autor, ZIP zaznaczonych, ZIP całości                           |
+| 6   | Panel wydarzenia         | `/admin/events/[id]` (+ zakładki)          | statystyki, zajęte miejsce, ostatnio dodane, moderacja, ustawienia     |
+| 7   | Wydarzenia + link/QR     | `/admin`, `/admin/events/new`, `.../share` | live podgląd linku i QR, rotacja tokenu, druk (`.../print`)            |
+| 8   | Księga gości – lista     | `/e/[eventRef]/wishes`                     | pusta księga, ładowanie, odtwarzanie filmu w karcie                    |
+| 9   | Księga gości – nowy wpis | `/e/[eventRef]/wishes/new`                 | walidacja, upload załącznika z postępem, edycja 15 min                 |
+| 10  | Wpis z kodu QR           | `/e/[eventRef]/wishes/[wishId]`            | wpis niedostępny (404), hasło                                          |
+| 11  | Księga do druku          | `/admin/events/[id]/guestbook/print`       | przygotowywanie zdjęć, błąd z ponowieniem, brak widocznych wpisów      |
+| 12  | Twoje zdjęcia i dane     | `/e/[eventRef]/privacy`                    | przed hasłem bez kontaktu                                              |
+| 13  | Usuwanie wydarzenia      | `/admin/events/[id]/delete`                | stan eksportu, postęp, przerwane, błąd z ponowieniem                   |
+| 14  | Eksport                  | `/admin/events/[id]/export`                | paczki ZIP, anulowanie, brakujące pliki, rzeczy poza eksportem         |
+
+Każda strona ma własny, stały tytuł karty (bez nazwy wydarzenia).
 
 ---
 
@@ -420,14 +432,7 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 
 **W przeglądarce.** Baza `event-gallery` (magazyny `uploads` i `files`), klucz wydarzenia to jego id, więc po zmianie linku pliki ruszają z nowego. Rekord znika po potwierdzeniu albo usunięciu przez gościa; po 30 dniach jest sprzątany. Gdy IndexedDB nie działa, wysyłka działa jak przedtem, a strona nie obiecuje trwałości.
 
-**Do sprawdzenia na prawdziwym iPhonie** (nie da się tego pokryć testami):
-
-- [ ] film 200–500 MB i ubicie Safari w trakcie wysyłania
-- [ ] 100 zdjęć HEIC naraz
-- [ ] ponowny skan kodu QR, gdy stara karta została w tle
-- [ ] blokada ekranu na kilka minut
-- [ ] tryb prywatny i telefon z małą ilością miejsca
-- [ ] kod QR otwarty z Aparatu i ze skanera kodów (osobna przeglądarka ma osobną pamięć)
+Testy na prawdziwym iPhonie (tego nie pokryją testy automatyczne) są na liście Fazy 8.
 
 ### Faza 7b-1 — Dane i prywatność
 
@@ -452,37 +457,59 @@ Znane ograniczenie: plik wysyłany w chwili usuwania, który skończy się po os
 
 ### Faza 7b-2 — Dostępność, CI, porządki
 
-- [ ] Testy e2e głównych flow na profilach mobilnych (CI: build raz, trzy równoległe joby)
-- [ ] Audyt dostępności (axe w Playwright)
-- [ ] Przegląd całego repo: `npm run knip` i `npm run dupes` czyste, usunięty martwy kod
+- [x] Testy e2e głównych flow na profilach mobilnych: CI buduje Workera raz (smoke test, artefakt `.open-next`), potem trzy równoległe joby iPhone / Pixel / Desktop (`E2E_TARGET=prebuilt`); testy samego API (`@api`) tylko na desktopie
+- [x] Audyt dostępności: axe (WCAG 2.0–2.2 A/AA, nagłówki, `main`) na ekranach gościa i panelu w głównych stanach i dialogach, Pixel 360 px; klawiatura, tekst 200% i ograniczony ruch (`tests/e2e/accessibility.spec.ts`, kontrast tokenów: `tests/unit/a11y/contrast.test.ts`)
+- [x] Przegląd całego repo: `npm run knip` i `npm run dupes` czyste, usunięty martwy kod
+- [x] Poprawki po 7a i 7b-1: komunikaty o zaległych plikach, szkic wpisu po powrocie, informacja o rzeczach poza eksportem, `/admin?page=` poza zakresem
+
+**Zasady dostępności.** `--input` ma kontrast min. 3:1, fokus to obrys `--ring` (na ciemnym tle biały, `data-surface="dark"`). Przyciski mają wysokość minimalną i zawijają tekst. Teksty poza drukiem w `rem`.
+
+Ograniczenie: przy tekście 200% przyklejony dolny pasek zajmuje dużą część ekranu (treść pod nim da się przewinąć).
 
 ### Faza 8 — Podpięcie Cloudflare i deploy
 
-- [ ] **Blokuje deploy:** weryfikacja podpisu JWT Cloudflare Access w `requireAdmin()` (sama obecność nagłówka na `workers.dev` da się podrobić, a panel usuwa pliki i wpisy)
+**Blokuje deploy** (bez tego nie wystawiamy aplikacji):
+
+- [ ] `requireAdmin()` weryfikuje JWT Cloudflare Access: podpis, `aud`, `iss`, `exp` (sam nagłówek da się podrobić, a panel usuwa pliki i wpisy)
+- [ ] `ADMIN_DEV_BYPASS` nieustawione w produkcji
+- [ ] Panelu nie da się otworzyć z pominięciem Access (adres `workers.dev`, podglądy wersji): wyłączyć je albo objąć Access
+- [ ] `getStorageDriver()` rzuca błąd przy nieznanej wartości (dziś cicho wybiera `local`); `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie `local`), `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików
+- [ ] Region UE dla bucketu R2 i bazy D1 (wybierany przy tworzeniu)
+- [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter; presigned PUT z krótką ważnością
+- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share, ZIP i eksporcie w panelu), z odsłoniętym `Content-Length`. Sprawdzić na prawdziwym buckecie paczkę z kilkuset plików i link starszy niż 1 h (R2 musi odpowiedzieć 403 z nagłówkami CORS, inaczej przeglądarka widzi błąd sieci)
+- [ ] Skrót IP do limitu wysyłek (`media.uploader_hash`) i limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
+- [ ] Świeże linki do plików po wygaśnięciu presigned URL (1 h): galeria (np. ponowne pobranie przy błędzie obrazka) i strona wpisu `/e/[eventRef]/wishes/[wishId]` („Spróbuj ponownie” dziś używa tego samego adresu)
+- [ ] Wygaśnięcie sesji Access w trakcie eksportu: `fetch` do `/api/admin/*` dostaje przekierowanie na logowanie w innej domenie i wygląda to jak brak sieci. Wykryć (`redirect: "manual"` → `opaqueredirect`), pokazać „Sesja wygasła, odśwież stronę i zaloguj się”; sesja co najmniej na czas eksportu
+
+**Pozostałe:**
+
 - [ ] `wrangler login`, utworzenie D1 i bucketu R2, prawdziwe `database_id` w `wrangler.jsonc`, zmienna `APP_URL` z docelową domeną
 - [ ] Token R2 (Object Read & Write, tylko ten bucket), sekrety przez `wrangler secret put`
-- [ ] Odświeżanie linków do plików w galerii po wygaśnięciu presigned URL (1 h) — np. ponowne pobranie strony przy błędzie ładowania obrazka
-- [ ] `R2PresignedStorageAdapter` (presign przez `aws4fetch`) + testy kontraktowe wspólne z LocalStorageAdapter
-- [ ] CORS bucketu (PUT/GET/HEAD z domeny aplikacji); GET jest potrzebny także do pobierania (`fetch` w Web Share, ZIP i eksporcie w panelu), z odsłoniętym `Content-Length`
-- [ ] CORS dla eksportu z panelu: `fetch` z domeny aplikacji do presigned GET w R2 (bez ciasteczek); sprawdzić na prawdziwym buckecie paczkę z kilkuset plików i link starszy niż 1 h (R2 musi odpowiedzieć 403 z nagłówkami CORS, inaczej przeglądarka widzi błąd sieci zamiast 403)
-- [ ] Wygaśnięcie sesji Cloudflare Access w trakcie eksportu: `fetch` do `/api/admin/*` dostaje przekierowanie na logowanie w innej domenie, więc dziś wygląda to jak brak sieci (nieudane pliki, „Spróbuj ponownie”). Wykryć to (`redirect: "manual"` → `opaqueredirect`) i pokazać „Sesja wygasła, odśwież stronę i zaloguj się”; pobrane paczki przetrwają odświeżenie. Ustawić długość sesji Access na co najmniej czas eksportu
-- [ ] Strona wpisu `/e/[eventRef]/wishes/[wishId]` otwarta dłużej niż godzinę: link do filmu wygasa, a „Spróbuj ponownie” używa tego samego adresu. Pobierać świeży link (albo przeładować stronę)
-- [ ] Film HEVC / `.mov` z iPhone’a otwarty z kodu QR na Androidzie: czy się odtwarza, a jeśli nie, czy „Otwórz plik” wystarcza
 - [ ] Presigned GET z `response-content-disposition` (nazwa pliku z `createDownloadUrl`)
-- [ ] Migracje zdalne D1, `STORAGE_DRIVER=r2` (w `wrangler.jsonc` domyślnie jest `local`: przed pierwszym deployem upewnić się, że `/api/dev-storage/*` zwraca 404 — inaczej byłby to otwarty zapis plików)
-- [ ] Pierwszy deploy na `workers.dev`, test uploadu i pobierania z telefonu przez sieć komórkową
-- [ ] Sprawdzić limit zapytań D1 na jedno żądanie na docelowym planie przy dużym wydarzeniu (np. 3000 wpisów i plików): spis wpisów w eksporcie to jedno zapytanie, ale operacje dzielone na porcje po 80 id (`chunkIds`: moderacja i usuwanie zbiorcze, załączniki list) robią ich tym więcej, im więcej rekordów
+- [ ] Migracje zdalne D1, pierwszy deploy, test uploadu i pobierania z telefonu przez sieć komórkową
+- [ ] Limity planu: zapytania D1 na jedno żądanie przy dużym wydarzeniu (np. 3000 wpisów i plików; operacje dzielone na porcje po 80 id przez `chunkIds`) i czas CPU sprawdzenia hasła (PBKDF2)
 - [ ] Naprawa problemów specyficznych dla Workers/R2 (lista w trakcie)
-- [ ] Skrót IP do limitu wysyłek (`media.uploader_hash`) i do limitu prób hasła (`password_attempts.network_hash`) jako HMAC z sekretem (`UPLOADER_HASH_SECRET`) zamiast samego SHA-256 (RODO)
-- [ ] Zmierzyć czas CPU sprawdzenia hasła (PBKDF2) na docelowym planie Workers — darmowy plan ma mały limit CPU
 - [ ] Domena, Cloudflare Access na `/admin*` i `/api/admin*`
 - [ ] Alert budżetowy, logi Workers
 - [ ] Cron: sprzątanie (`cleanupEventStep`) i usuwanie obiektów spod `events/<id>/`, gdy wydarzenia już nie ma (spóźniona wysyłka po usunięciu)
 - [ ] Strona prywatności: dopisać dostawcę i region przechowywania; sprawdzić, że Cloudflare nie dokłada ciasteczek ani analityki
-- [ ] Na telefonach sprawdzić, czy plik wybrany w przeglądarce zachowuje datę i lokalizację (strona prywatności mówi „mogą”)
 - [ ] Pilot na mniejszym wydarzeniu, lista poprawek
 - [ ] Test zasięgu i Wi-Fi na sali przed weselem
-      **Gotowe gdy:** gość z telefonu na LTE wrzuca zdjęcie i film, a drugi telefon zapisuje je do galerii.
+
+**Na prawdziwych telefonach:**
+
+- [ ] czy plik wybrany w przeglądarce zachowuje datę i lokalizację GPS (strona prywatności mówi „mogą”)
+- [ ] film 200–500 MB i ubicie Safari w trakcie wysyłania
+- [ ] 100 zdjęć HEIC naraz
+- [ ] ponowny skan kodu QR, gdy stara karta została w tle
+- [ ] blokada ekranu na kilka minut
+- [ ] tryb prywatny i telefon z małą ilością miejsca
+- [ ] kod QR otwarty z Aparatu i ze skanera kodów (osobna przeglądarka ma osobną pamięć)
+- [ ] zapis zdjęć przez Web Share na iPhonie i Androidzie (Faza 4)
+- [ ] film HEVC / `.mov` z iPhone’a otwarty z kodu QR na Androidzie: czy się odtwarza, a jeśli nie, czy „Otwórz plik” wystarcza
+- [ ] VoiceOver i TalkBack: przejście przez wysyłanie, galerię i księgę
+
+**Gotowe gdy:** gość z telefonu na LTE wrzuca zdjęcie i film, a drugi telefon zapisuje je do galerii.
 
 ---
 
@@ -493,7 +520,7 @@ Znane ograniczenie: plik wysyłany w chwili usuwania, który skończy się po os
 - [x] Eksport całości: wariant (b), ZIP w przeglądarce (Faza 6b)
 - [x] Jak długo trzymać pliki po wydarzeniu: ustawienie wydarzenia (domyślnie 6 miesięcy). To plan organizatora i przypomnienie w panelu; po eksporcie usuwa wydarzenie sam, bez automatu
 - [ ] Księga gości: czy wpisy pokazywać też w pokazie slajdów (jeśli pokaz wejdzie do zakresu)
-- [ ] Czy filmy powyżej limitu odrzucać, czy pozwolić przyciąć w przeglądarce (trudne, raczej odrzucać z jasnym komunikatem)
+- [x] Filmy powyżej limitu: odrzucane przed wysłaniem z jasnym komunikatem (bez przycinania w przeglądarce)
 
 ## 9. Ryzyka
 
@@ -506,3 +533,6 @@ Znane ograniczenie: plik wysyłany w chwili usuwania, który skończy się po os
 | Koszty                                                   | limity + alert budżetowy, przypomnienie i usuwanie wydarzenia po terminie                                |
 | Wyciek linku                                             | token w linku, rotacja, opcjonalne hasło                                                                 |
 | Limity Web Share na iOS                                  | paczki po 15, dwa kroki z gestem użytkownika                                                             |
+| Utrata niewysłanych plików po zamknięciu karty           | kolejka w IndexedDB, plik znika z telefonu dopiero po potwierdzeniu                                      |
+| Nieodwracalne usunięcie pamiątek                         | przepisanie nazwy, stan eksportu, świadome potwierdzenie, żadnego automatu                               |
+| Obejście Cloudflare Access                               | weryfikacja JWT i zamknięte boczne adresy (Faza 8, blokują deploy)                                       |

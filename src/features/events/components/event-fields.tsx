@@ -84,7 +84,7 @@ export function EventFields({
           aria-describedby="name-error name-hint"
         />
         <FieldError id="name-error" errors={errors?.name} />
-        <p id="name-hint" className="text-sm break-all text-muted-foreground">
+        <p id="name-hint" className="text-sm text-muted-foreground">
           {nameHint}
         </p>
       </div>

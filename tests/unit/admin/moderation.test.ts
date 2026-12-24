@@ -456,6 +456,22 @@ describe("usuwanie przez gościa", () => {
     expect(await revision(event.id)).toBe(bumps);
   });
 
+  it("wysyłka potwierdzona w trakcie usuwania: rewizja rośnie", async () => {
+    const event = await seedEvent(db);
+    const file = await seedMedia(db, bucket, event.id, {
+      status: "uploading",
+    });
+    const spy = vi.spyOn(bucket, "delete").mockImplementationOnce(async () => {
+      await db
+        .update(media)
+        .set({ status: "visible" })
+        .where(eq(media.id, file.id));
+    });
+    expect((await removeOwn(event, file)).status).toBe(204);
+    spy.mockRestore();
+    expect(await revision(event.id)).toBe(1);
+  });
+
   it("przyjętego załącznika nie usuwa się osobno", async () => {
     const { event, file } = await seedWishWithAttachment("visible");
     const response = await removeOwn(event, file);

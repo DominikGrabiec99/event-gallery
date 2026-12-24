@@ -5,6 +5,7 @@ import {
   createGallery,
   downloadZip,
   onlyOn,
+  onlyOnPhones,
   removeSavePicker,
 } from "../helpers/download";
 import {
@@ -147,7 +148,7 @@ test("częściowy błąd ZIP: brakujące pliki można pobrać osobno", async ({
 test("telefon: przygotuj i zapisz przez Web Share", async ({
   page,
 }, testInfo) => {
-  onlyOn(testInfo, "pixel");
+  onlyOnPhones(testInfo);
   await stubWebShare(page);
   const guestLink = await createGallery(page, testInfo, "Share");
   await selectAll(page, guestLink, 3);
@@ -173,7 +174,7 @@ test("telefon: 16 plików to paczki 15 + 1", async ({
   page,
   request,
 }, testInfo) => {
-  onlyOn(testInfo, "pixel");
+  onlyOnPhones(testInfo);
   await stubWebShare(page);
   const guestLink = await createGallery(page, testInfo, "Paczki", []);
   const token = guestLink.slice(-10);
@@ -204,7 +205,7 @@ test("telefon: 16 plików to paczki 15 + 1", async ({
 test("telefon: zamknięcie arkusza zostawia pliki gotowe do zapisu", async ({
   page,
 }, testInfo) => {
-  onlyOn(testInfo, "pixel");
+  onlyOnPhones(testInfo);
   await stubWebShare(page, { abortFirst: true });
   const guestLink = await createGallery(page, testInfo, "Anulowanie", [
     "photo.jpg",
@@ -282,33 +283,34 @@ test("organizator może wyłączyć pobieranie", async ({
   expect((await response.json()).error.code).toBe("DOWNLOAD_DISABLED");
 });
 
-test("API pobierania waliduje dane i zwraca linki z nazwą pliku", async ({
-  page,
-  request,
-}, testInfo) => {
-  const guestLink = await createGallery(page, testInfo, "API pobierania", [
-    "photo.jpg",
-  ]);
-  const api = `/api/e/${guestLink.slice(-10)}`;
-  for (const mediaIds of [[], ["nie-uuid"]]) {
-    const invalid = await request.post(`${api}/downloads`, {
-      data: { mediaIds },
+test(
+  "API pobierania waliduje dane i zwraca linki z nazwą pliku",
+  { tag: "@api" },
+  async ({ page, request }, testInfo) => {
+    const guestLink = await createGallery(page, testInfo, "API pobierania", [
+      "photo.jpg",
+    ]);
+    const api = `/api/e/${guestLink.slice(-10)}`;
+    for (const mediaIds of [[], ["nie-uuid"]]) {
+      const invalid = await request.post(`${api}/downloads`, {
+        data: { mediaIds },
+      });
+      expect(invalid.status()).toBe(400);
+    }
+
+    const { items } = await (await request.get(`${api}/media`)).json();
+    const foreign = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    const response = await request.post(`${api}/downloads`, {
+      data: { mediaIds: [foreign, items[0].id] },
     });
-    expect(invalid.status()).toBe(400);
-  }
+    const { files, missingIds } = await response.json();
+    expect(missingIds).toEqual([foreign]);
+    expect(files).toHaveLength(1);
 
-  const { items } = await (await request.get(`${api}/media`)).json();
-  const foreign = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-  const response = await request.post(`${api}/downloads`, {
-    data: { mediaIds: [foreign, items[0].id] },
-  });
-  const { files, missingIds } = await response.json();
-  expect(missingIds).toEqual([foreign]);
-  expect(files).toHaveLength(1);
-
-  const file = await request.get(files[0].url);
-  expect(file.headers()["content-disposition"]).toContain("attachment;");
-  expect(file.headers()["content-disposition"]).toContain(
-    `filename*=UTF-8''${files[0].filename}`,
-  );
-});
+    const file = await request.get(files[0].url);
+    expect(file.headers()["content-disposition"]).toContain("attachment;");
+    expect(file.headers()["content-disposition"]).toContain(
+      `filename*=UTF-8''${files[0].filename}`,
+    );
+  },
+);

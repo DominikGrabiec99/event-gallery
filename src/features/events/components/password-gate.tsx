@@ -78,7 +78,7 @@ export function PasswordGate({
         <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
           {guestGalleryLabel(type)}
         </p>
-        <h1 className="font-display text-[44px] leading-[1.05] tracking-tight break-words">
+        <h1 className="font-display text-[2.75rem] leading-[1.05] tracking-tight break-words">
           {name}
         </h1>
       </header>

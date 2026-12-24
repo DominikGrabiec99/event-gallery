@@ -11,9 +11,13 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusNotice } from "@/components/ui/status-notice";
 import { callAction } from "@/features/admin/call-action";
+import { useCleanup } from "@/features/admin/use-cleanup";
+import {
+  describeOutsideExport,
+  hasOutsideExport,
+} from "@/features/export/coverage";
 import { clearSavedPacks } from "@/features/export/saved-packs";
 import {
-  hasOutsideExport,
   isExportConfirmed,
   useExportCheck,
   type ExportCheckState,
@@ -80,14 +84,7 @@ function ExportStatus({
         )}
         {hasOutside && (
           <p className="text-destructive">
-            Tego nie ma w eksporcie: {formatFileCount(outside.files)},{" "}
-            {outside.drafts}{" "}
-            {pluralPl(outside.drafts, [
-              "niedokończone życzenie",
-              "niedokończone życzenia",
-              "niedokończonych życzeń",
-            ])}
-            .
+            Tego nie ma w eksporcie: {describeOutsideExport(outside)}.
           </p>
         )}
         {complete && (
@@ -140,6 +137,7 @@ export function DeleteEventPanel({
   const [nameError, setNameError] = useState<string>();
   const exportCheck = useExportCheck(eventId, !started && !deleting);
   const submission = useAsyncAction();
+  const recovery = useCleanup(eventId, true);
   const purge = useSteppedAction(async () => {
     const step = await callAction(() => purgeEventStepAction(eventId));
     setRemoved((total) => total + step.removed);
@@ -249,7 +247,7 @@ export function DeleteEventPanel({
           onRetry={() => void exportCheck.check()}
         />
         <RecoverOutside
-          eventId={eventId}
+          recovery={recovery}
           outside={
             exportCheck.state.status === "ready" &&
             hasOutsideExport(exportCheck.state.outside)
@@ -299,7 +297,9 @@ export function DeleteEventPanel({
           variant="destructive"
           size="lg"
           className="self-stretch sm:self-start"
-          disabled={!hydrated || checking || submission.busy}
+          disabled={
+            !hydrated || checking || submission.busy || recovery.running
+          }
         >
           <Trash2 aria-hidden />
           Usuń wydarzenie na zawsze

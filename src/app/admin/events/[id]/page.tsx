@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { EventHeader } from "@/features/admin/components/event-header";
 import { EventOverview } from "@/features/admin/components/event-overview";
 import { loadAdminEvent } from "@/features/events/load";
+
+export const metadata: Metadata = { title: "Przegląd wydarzenia" };
 
 export default async function EventOverviewPage({
   params,

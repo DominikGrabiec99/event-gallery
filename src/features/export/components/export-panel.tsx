@@ -1,11 +1,13 @@
 "use client";
 
 import { Download, RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { InlineLoadError, LoadError } from "@/components/ui/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusNotice } from "@/components/ui/status-notice";
+import { deletePath } from "@/features/admin/labels";
 import { CheckboxField } from "@/features/events/components/checkbox-field";
 import { currentDownloadMode } from "@/features/download/capabilities";
 import { packLimits } from "@/features/download/packs";
@@ -14,7 +16,12 @@ import { formatTime } from "@/lib/format/date";
 import { formatFileCount } from "@/lib/format/plural";
 import { useClientValue } from "@/lib/hooks/use-client-value";
 import type { DownloadLimits } from "@/lib/validation/limits";
-import { hasUnconfirmedPack, wishesCoverage } from "../coverage";
+import {
+  describeOutsideExport,
+  hasOutsideExport,
+  hasUnconfirmedPack,
+  wishesCoverage,
+} from "../coverage";
 import { lostFiles, planPacks } from "../packs";
 import { MEMORY_PACK_BYTES, useExport } from "../use-export";
 import { LostFiles } from "./lost-files";
@@ -78,6 +85,7 @@ export function ExportPanel({
     !wishesOutdated &&
     !packs.some((pack) => pack.saved?.wishesFailed);
   const unconfirmed = hasUnconfirmedPack(state.saved);
+  const hasOutside = hasOutsideExport(state.outside);
   const totalBytes = state.files.reduce((sum, file) => sum + file.sizeBytes, 0);
 
   function content() {
@@ -94,6 +102,7 @@ export function ExportPanel({
       return (
         <div
           className="flex flex-col gap-3"
+          role="status"
           aria-busy="true"
           aria-label="Ładowanie"
         >
@@ -115,6 +124,20 @@ export function ExportPanel({
           <p className="font-medium">
             {formatFileCount(state.files.length)} · {formatBytes(totalBytes)}
           </p>
+        )}
+        {hasOutside && (
+          <div className="flex flex-col items-start rounded-md bg-secondary px-4 py-3 text-sm">
+            <p className="font-medium">
+              Paczki nie obejmują niedokończonych rzeczy:{" "}
+              {describeOutsideExport(state.outside)}.
+            </p>
+            <Link
+              href={deletePath(eventId)}
+              className="inline-flex min-h-11 items-center underline underline-offset-4"
+            >
+              Zobacz, co można odzyskać (nic nie zostanie usunięte)
+            </Link>
+          </div>
         )}
         {state.skipped > 0 && (
           <p className="text-sm text-muted-foreground">
@@ -166,7 +189,9 @@ export function ExportPanel({
                     unconfirmed
                       ? "Wszystkie paczki przekazano do pobrania. Sprawdź, czy są w folderze pobranych."
                       : "Wszystkie paczki pobrane."
-                  } Sprawdzono o ${formatTime(state.checkedAt)}.`}
+                  } Sprawdzono o ${formatTime(state.checkedAt)}.${
+                    hasOutside ? " Niedokończonych rzeczy w nich nie ma." : ""
+                  }`}
             </StatusNotice>
             {/* Po błędzie główną akcją jest „Spróbuj ponownie” przy paczce. */}
             {next && !busy && state.problem?.number !== next.number && (

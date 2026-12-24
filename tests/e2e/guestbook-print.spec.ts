@@ -10,9 +10,16 @@ import {
   createPanelEvent,
   openLimits,
   saveSettings,
+  setEventPassword,
 } from "../helpers/admin-events";
 import { onlyOn } from "../helpers/download";
-import { addWish, beforeScripts, fixture, openGuest } from "../helpers/guest";
+import {
+  addWish,
+  beforeScripts,
+  expectNoSideScroll,
+  fixture,
+  openGuest,
+} from "../helpers/guest";
 import { readPdfPages } from "../helpers/pdf";
 
 const PRINT = "Drukuj / zapisz jako PDF";
@@ -75,9 +82,7 @@ test("strona wpisu: film od razu, hasło wraca pod ten adres, ukryty znika", asy
   ).toBeVisible();
 
   await saveSettings(page, panel, async () => {});
-  await page.getByLabel(/Hasło dla gości/).fill("sekret-123");
-  await page.getByRole("button", { name: "Ustaw hasło" }).click();
-  await expect(page.getByText("Zapisano hasło.")).toBeVisible();
+  await setEventPassword(page, "sekret-123");
 
   const locked = await openGuest(browser, testInfo, path);
   const field = locked.getByLabel("Hasło", { exact: true });
@@ -249,13 +254,7 @@ test("kod QR z księgi otwiera film; ostrzeżenie o adresie lokalnym", async ({
   const code = film.getByRole("img", { name: /^Kod QR prowadzący do / });
   const url = (await code.getAttribute("aria-label"))!.split(" do ")[1];
   expect(url).toBe(`${guestLink}/wishes/${wishId}`);
-  // Telefon 360 px: bez przewijania w poziomie.
-  await page.setViewportSize({ width: 360, height: 740 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    ),
-  ).toBeLessThanOrEqual(0);
+  await expectNoSideScroll(page);
 
   const guest = await openGuest(browser, testInfo, url);
   await expect(guest.getByRole("article")).toContainText("Film dla Was");
@@ -467,9 +466,7 @@ test.describe("PDF", () => {
           "Wesele Aleksandry Wiśniewskiej i Maksymiliana Brzęczyszczykiewicza w Konstancinie",
         );
     });
-    await page.getByLabel(/Hasło dla gości/).fill("sekret-123");
-    await page.getByRole("button", { name: "Ustaw hasło" }).click();
-    await expect(page.getByText("Zapisano hasło.")).toBeVisible();
+    await setEventPassword(page, "sekret-123");
     await card(panel);
   });
 

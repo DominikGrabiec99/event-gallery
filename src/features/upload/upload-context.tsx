@@ -322,9 +322,11 @@ export function UploadProvider({
       const item = queue.getSnapshot().find((entry) => entry.id === id);
       queue.remove(id);
       if (item?.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
+      // Załącznik zdjęty z kolejki: formularz nie może po niego wracać.
+      if (item?.payload.wish) finishWishDraft(eventId, id);
       return item;
     },
-    [queue],
+    [queue, eventId],
   );
 
   const value = useMemo<UploadsValue>(

@@ -14,6 +14,7 @@ import { FormError } from "@/components/ui/field-error";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/format/bytes";
 import { formatFileCount, pluralPl } from "@/lib/format/plural";
+import { useReturnFocus } from "@/lib/hooks/use-return-focus";
 import type { DownloadMode } from "../capabilities";
 import { summarizeJob } from "../job";
 import { useDownloadJob } from "../use-download-job";
@@ -42,6 +43,7 @@ export function DownloadDialog({
   onClose(completed: boolean): void;
 }) {
   const download = useDownloadJob(options);
+  const returnFocus = useReturnFocus();
   const { job, mode } = download;
   const summary = summarizeJob(job);
   const { pack } = summary;
@@ -151,6 +153,7 @@ export function DownloadDialog({
     <Dialog open onOpenChange={(open) => !open && onClose(done)}>
       <DialogContent
         showCloseButton={false}
+        onCloseAutoFocus={returnFocus}
         onInteractOutside={keepOpen}
         onEscapeKeyDown={keepOpen}
       >

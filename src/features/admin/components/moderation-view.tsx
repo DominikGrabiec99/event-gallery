@@ -40,7 +40,7 @@ function FilterLink({
       variant="outline"
       className={cn(
         // Liczba może zejść do drugiej linii: trzy filtry mieszczą się na 360 px.
-        "h-auto min-h-11 flex-wrap content-center gap-x-1 gap-y-0 px-1 py-1 whitespace-normal shadow-none",
+        "flex-wrap content-center gap-x-1 gap-y-0 px-1 py-1 shadow-none",
         active
           ? "border-2 border-primary font-semibold text-primary"
           : "border-transparent bg-secondary text-muted-foreground",
@@ -112,7 +112,7 @@ export async function ModerationView({
     <div className="flex flex-col gap-4">
       <nav
         aria-label="Co moderować"
-        className="grid grid-cols-2 gap-1.5 sm:flex"
+        className="flex flex-wrap gap-1.5 max-sm:*:flex-1 max-sm:*:basis-32"
       >
         {MODERATION_TYPES.map((value) => (
           <FilterLink
@@ -126,7 +126,7 @@ export async function ModerationView({
       </nav>
       <nav
         aria-label="Status"
-        className="grid grid-cols-3 gap-1.5 border-t pt-3 sm:flex"
+        className="flex flex-wrap gap-1.5 border-t pt-3 max-sm:*:flex-1 max-sm:*:basis-20"
       >
         {MODERATION_STATUSES.map((value) => (
           <FilterLink
@@ -143,6 +143,7 @@ export async function ModerationView({
         key={`${type}-${status}`}
         fallback={
           <div
+            role="status"
             aria-busy="true"
             aria-label="Ładowanie"
             className="grid grid-cols-3 gap-[3px] sm:grid-cols-6"

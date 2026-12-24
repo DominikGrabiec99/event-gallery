@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { BackLink } from "@/components/ui/back-link";
 import { DeleteEventPanel } from "@/features/events/components/delete-event-panel";
 import { getDeletionCounts } from "@/features/admin/counts";
 import { loadAdminEvent } from "@/features/events/load";
 import { getDb } from "@/lib/db/client";
+
+export const metadata: Metadata = { title: "Usuwanie wydarzenia" };
 
 export default async function DeleteEventPage({
   params,

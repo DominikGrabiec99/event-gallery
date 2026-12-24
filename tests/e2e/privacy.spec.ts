@@ -3,6 +3,7 @@ import {
   createEventViaForm,
   saveSettings,
   uniqueEventName,
+  setEventPassword,
 } from "../helpers/admin-events";
 import {
   expectNoSideScroll,
@@ -50,9 +51,7 @@ test("prywatność: przed hasłem bez kontaktu i daty, po nim z kontaktem", asyn
     await page.getByLabel("Ile miesięcy po wydarzeniu").fill("3");
     await page.getByLabel(/Kontakt dla gości/).fill(CONTACT);
   });
-  await page.getByLabel(/Hasło dla gości/).fill(PASSWORD);
-  await page.getByRole("button", { name: "Ustaw hasło" }).click();
-  await expect(page.getByText("Zapisano hasło.")).toBeVisible();
+  await setEventPassword(page, PASSWORD);
 
   // HTML i RSC bez ciasteczka: nic ponad to, co pokazuje ekran hasła.
   const stranger = await playwright.request.newContext({ baseURL });

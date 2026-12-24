@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { CalendarPlus, ChartColumn, QrCode, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -17,11 +18,11 @@ import { expiredRetention } from "@/features/events/retention";
 import { EventStatusBadge } from "@/features/events/components/event-status-badge";
 import { requireAdmin } from "@/features/admin/auth";
 import { formatEventMeta } from "@/features/events/labels";
-import { listEvents } from "@/features/events/queries";
+import { EVENTS_PAGE_SIZE, listEvents } from "@/features/events/queries";
 import { getDb } from "@/lib/db/client";
 import { listPageSchema } from "@/lib/validation/events";
 
-const PAGE_SIZE = 50;
+export const metadata: Metadata = { title: "Wydarzenia" };
 
 const pagePath = (page: number) =>
   page === 1 ? "/admin" : `/admin?page=${page}`;
@@ -44,10 +45,10 @@ export default async function AdminEventsPage({
   const { deleted, page: requested } = await searchParams;
   const page = listPageSchema.parse(requested);
   const found = await listEvents(getDb(), {
-    limit: PAGE_SIZE + 1,
-    offset: (page - 1) * PAGE_SIZE,
+    limit: EVENTS_PAGE_SIZE + 1,
+    offset: (page - 1) * EVENTS_PAGE_SIZE,
   });
-  const events = found.slice(0, PAGE_SIZE);
+  const events = found.slice(0, EVENTS_PAGE_SIZE);
 
   return (
     <div className="flex flex-col gap-6">
@@ -74,6 +75,17 @@ export default async function AdminEventsPage({
           </EmptyHeader>
           <EmptyContent>
             <NewEventButton />
+          </EmptyContent>
+        </Empty>
+      ) : events.length === 0 ? (
+        <Empty className="border bg-background">
+          <EmptyHeader>
+            <EmptyTitle>Na tej stronie nie ma już wydarzeń</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button asChild variant="outline">
+              <Link href={pagePath(1)}>Pokaż najnowsze</Link>
+            </Button>
           </EmptyContent>
         </Empty>
       ) : (
@@ -131,14 +143,14 @@ export default async function AdminEventsPage({
         </ul>
       )}
 
-      {(page > 1 || found.length > PAGE_SIZE) && (
+      {events.length > 0 && (page > 1 || found.length > EVENTS_PAGE_SIZE) && (
         <nav aria-label="Strony listy" className="flex flex-wrap gap-3">
           {page > 1 && (
             <Button asChild variant="outline">
               <Link href={pagePath(page - 1)}>Nowsze</Link>
             </Button>
           )}
-          {found.length > PAGE_SIZE && (
+          {found.length > EVENTS_PAGE_SIZE && (
             <Button asChild variant="outline">
               <Link href={pagePath(page + 1)}>Starsze</Link>
             </Button>

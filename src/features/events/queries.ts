@@ -19,10 +19,12 @@ export const eventColumns = {
   limits: sql`coalesce(${limits}, '')`.mapWith(parseEventLimits),
 };
 
+export const EVENTS_PAGE_SIZE = 50;
+
 /** Najpierw niedokończone usuwania (nie mogą utknąć na dalszej stronie), potem od najnowszych. */
 export function listEvents(
   db: Db,
-  { limit = 50, offset = 0 } = {},
+  { limit = EVENTS_PAGE_SIZE, offset = 0 } = {},
 ): Promise<EventRecord[]> {
   return db
     .select(eventColumns)

@@ -1,4 +1,14 @@
-import { and, eq, inArray, isNotNull, isNull, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { deleteFailed, mediaNotFound } from "@/lib/api/errors";
 import type { Db } from "@/lib/db/client";
 import { deleteContent } from "@/lib/db/queries/content";
@@ -102,6 +112,8 @@ export async function listGallery(
   );
 }
 
+const UNFINISHED: MediaRecord["status"][] = ["uploading", "failed"];
+
 /** Usuwa własny plik gościa: rekord i obiekty w storage. */
 export async function deleteOwnMedia(
   db: Db,
@@ -116,15 +128,22 @@ export async function deleteOwnMedia(
     guestId,
   });
   if (!record) return mediaNotFound();
-  // Niedokończonej wysyłki nie było na żadnej liście.
-  const unfinished =
-    record.status === "uploading" || record.status === "failed";
+  const unfinished = UNFINISHED.includes(record.status);
   // Przyjęty załącznik wpisu usuwa się razem z wpisem w księdze gości.
   if (record.wishId && !unfinished) return mediaNotFound();
   const deleted = await deleteContent(db, storage, {
     eventId: event.id,
     media: [record],
-    bumpWhen: unfinished ? false : undefined,
+    // Niedokończonej wysyłki nie było na żadnej liście. Stan sprawdza samo
+    // zapytanie, bo wysyłka mogła się właśnie potwierdzić.
+    bumpWhen: exists(
+      db
+        .select({ id: media.id })
+        .from(media)
+        .where(
+          and(eq(media.id, record.id), notInArray(media.status, UNFINISHED)),
+        ),
+    ),
   });
   return deleted
     ? new Response(null, { status: 204 })

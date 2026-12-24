@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { withOpenEvent } from "@/features/events/components/open-event";
 import { BackLink } from "@/components/ui/back-link";
 import { GuestPage } from "@/features/events/components/guest-page";
@@ -5,6 +6,8 @@ import { WishesScreen } from "@/features/wishes/components/wishes-screen";
 import { listWishes } from "@/features/wishes/server";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
+
+export const metadata: Metadata = { title: "Księga gości" };
 
 export default function GuestWishesPage({
   params,

@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { withOpenEvent } from "@/features/events/components/open-event";
 import { BackLink } from "@/components/ui/back-link";
 import { GuestPage } from "@/features/events/components/guest-page";
 import { PrivacyLink } from "@/features/events/components/privacy-link";
 import { privacyPath } from "@/features/events/ref";
 import { UploadScreen } from "@/features/upload/components/upload-screen";
+
+export const metadata: Metadata = { title: "Wysyłanie" };
 
 export default function GuestUploadPage({
   params,

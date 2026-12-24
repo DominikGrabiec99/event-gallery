@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
 import { LIST_FAILED, requestExportFiles } from "./api-client";
-import { hasUnconfirmedPack, missingFiles, wishesCoverage } from "./coverage";
+import {
+  hasOutsideExport,
+  hasUnconfirmedPack,
+  missingFiles,
+  wishesCoverage,
+} from "./coverage";
 import type { OutsideExport } from "@/lib/validation/export";
 import { isExportKey, readSavedPacks, readWishesStamps } from "./saved-packs";
 
@@ -48,10 +53,6 @@ async function checkExport(eventId: string): Promise<ExportCheckState> {
   } catch (error) {
     return { status: "error", message: errorMessage(error, LIST_FAILED) };
   }
-}
-
-export function hasOutsideExport({ files, drafts }: OutsideExport): boolean {
-  return files > 0 || drafts > 0;
 }
 
 /** Komplet, którego przeglądarka jest pewna. */

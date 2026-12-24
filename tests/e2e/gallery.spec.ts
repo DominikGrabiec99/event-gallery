@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createEventViaForm, uniqueEventName } from "../helpers/admin-events";
+import { createGallery, onlyOnPhones } from "../helpers/download";
 import {
   finishUpload,
   registerUpload,
@@ -96,7 +97,11 @@ test("pusta galeria zachęca do dodania pierwszych zdjęć", async ({
   await page.getByRole("link", { name: "Galeria" }).click();
   await expect(page.getByText("Nikt jeszcze nie dodał zdjęć")).toBeVisible();
   // Odświeżanie w tle (co 15 s) nie zamienia pustego stanu na skeleton.
-  await page.waitForTimeout(16_000);
+  await page.waitForLoadState("networkidle");
+  const polled = await page.waitForResponse(/\/api\/e\/\w+\/media/, {
+    timeout: 25_000,
+  });
+  await polled.finished();
   await expect(page.getByText("Nikt jeszcze nie dodał zdjęć")).toBeVisible();
   await expect(page.getByLabel("Ładowanie galerii")).toHaveCount(0);
   await expect(
@@ -104,32 +109,36 @@ test("pusta galeria zachęca do dodania pierwszych zdjęć", async ({
   ).toBeVisible();
 });
 
-test("API galerii waliduje parametry i nie pozwala usuwać cudzych plików", async ({
-  page,
-  request,
-}, testInfo) => {
-  const guestLink = await createEventViaForm(page, {
-    name: uniqueEventName(testInfo, "API galerii"),
-  });
-  await uploadAsGuest(page, guestLink, ["photo.jpg"]);
-  const token = guestLink.slice(-10);
+test(
+  "API galerii waliduje parametry i nie pozwala usuwać cudzych plików",
+  { tag: "@api" },
+  async ({ page, request }, testInfo) => {
+    const guestLink = await createEventViaForm(page, {
+      name: uniqueEventName(testInfo, "API galerii"),
+    });
+    await uploadAsGuest(page, guestLink, ["photo.jpg"]);
+    const token = guestLink.slice(-10);
 
-  const mineWithoutGuest = await request.get(
-    `/api/e/${token}/media?filter=mine`,
-  );
-  expect(mineWithoutGuest.status()).toBe(400);
+    const mineWithoutGuest = await request.get(
+      `/api/e/${token}/media?filter=mine`,
+    );
+    expect(mineWithoutGuest.status()).toBe(400);
 
-  const list = await request.get(`/api/e/${token}/media`);
-  expect(list.ok()).toBe(true);
-  const { items } = await list.json();
-  expect(items).toHaveLength(1);
-  expect(items[0]).toMatchObject({ kind: "photo", mine: false });
+    const list = await request.get(`/api/e/${token}/media`);
+    expect(list.ok()).toBe(true);
+    const { items } = await list.json();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "photo", mine: false });
 
-  const foreign = await request.delete(`/api/e/${token}/media/${items[0].id}`, {
-    data: { guestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" },
-  });
-  expect(foreign.status()).toBe(404);
-});
+    const foreign = await request.delete(
+      `/api/e/${token}/media/${items[0].id}`,
+      {
+        data: { guestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" },
+      },
+    );
+    expect(foreign.status()).toBe(404);
+  },
+);
 
 test("plik zarejestrowany wcześniej, a wysłany później, też pojawia się po odświeżeniu w tle", async ({
   page,
@@ -153,4 +162,34 @@ test("plik zarejestrowany wcześniej, a wysłany później, też pojawia się po
 
   await finishUpload(request, slow);
   await expect(tiles(page)).toHaveCount(2, { timeout: 25_000 });
+});
+
+test("przesuwanie palcem w podglądzie przełącza pliki", async ({
+  page,
+}, testInfo) => {
+  onlyOnPhones(testInfo);
+  const guestLink = await createGallery(page, testInfo, "Palec", [
+    "photo.jpg",
+    "portrait.png",
+  ]);
+  await page.goto(`${guestLink}/gallery`);
+  await tiles(page).first().click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toContainText("1 / 2");
+
+  const picture = viewer.getByRole("img", { name: /^Zdjęcie/ });
+  /** Gest jednym palcem: dotknięcie i puszczenie w innym miejscu. */
+  async function swipe(from: number, to: number) {
+    const finger = { pointerType: "touch", isPrimary: true, clientY: 300 };
+    await picture.dispatchEvent("pointerdown", { ...finger, clientX: from });
+    await picture.dispatchEvent("pointerup", { ...finger, clientX: to });
+  }
+
+  await swipe(300, 60);
+  await expect(viewer).toContainText("2 / 2");
+  // Za krótki ruch to stuknięcie, nie przesunięcie.
+  await swipe(60, 90);
+  await expect(viewer).toContainText("2 / 2");
+  await swipe(60, 300);
+  await expect(viewer).toContainText("1 / 2");
 });

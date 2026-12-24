@@ -280,7 +280,7 @@ export function GuestbookBook({
               </h3>
               <p className="text-xs text-muted-foreground">{entry.writtenAt}</p>
             </header>
-            <p className="text-[15px] leading-relaxed break-words whitespace-pre-line [orphans:3] [widows:3] print:text-[11pt]">
+            <p className="text-[0.9375rem] leading-relaxed break-words whitespace-pre-line [orphans:3] [widows:3] print:text-[11pt]">
               {entry.body}
             </p>
             {entry.attachment &&

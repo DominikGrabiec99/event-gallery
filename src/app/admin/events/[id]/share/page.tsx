@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ExternalLink, Printer } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import { DownloadQrButton } from "@/features/events/components/download-qr-butto
 import { QrCode } from "@/features/events/components/qr-code";
 import { RotateTokenDialog } from "@/features/events/components/rotate-token-dialog";
 import { loadAdminEvent } from "@/features/events/load";
+
+export const metadata: Metadata = { title: "Udostępnianie" };
 
 export default async function EventSharePage({
   params,
@@ -69,7 +72,10 @@ export default async function EventSharePage({
 
       <Card>
         <CardContent className="flex flex-col gap-8 md:flex-row md:items-start">
-          <QrCode url={guestUrl} className="mx-auto size-56 shrink-0 md:mx-0" />
+          <QrCode
+            url={guestUrl}
+            className="mx-auto aspect-square w-56 max-w-full md:mx-0 md:shrink-0"
+          />
 
           <div className="flex min-w-0 flex-1 flex-col gap-5">
             <div className="flex flex-col gap-2">

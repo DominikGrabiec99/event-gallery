@@ -2,7 +2,12 @@
  * Czy pobrane w tej przeglądarce paczki i spisy obejmują to, co jest teraz
  * w wydarzeniu. Wspólne dla eksportu i usuwania wydarzenia.
  */
-import type { ExportFile, SavedPack } from "@/lib/validation/export";
+import { formatFileCount, pluralPl } from "@/lib/format/plural";
+import type {
+  ExportFile,
+  OutsideExport,
+  SavedPack,
+} from "@/lib/validation/export";
 import type { ExportState } from "./state";
 
 /** Ile plików z listy nie ma w żadnej paczce (także tych „nie do pobrania”). */
@@ -30,4 +35,21 @@ export function wishesCoverage(
   if (downloaded.includes(current)) return "current";
   if (downloaded.length > 0) return "outdated";
   return expected ? "missing" : "current";
+}
+
+export function hasOutsideExport({ files, drafts }: OutsideExport): boolean {
+  return files > 0 || drafts > 0;
+}
+
+/** „1 plik, 2 niedokończone życzenia” — to, czego nie ma w żadnej paczce. */
+export function describeOutsideExport({
+  files,
+  drafts,
+}: OutsideExport): string {
+  const wishes = pluralPl(drafts, [
+    "niedokończone życzenie",
+    "niedokończone życzenia",
+    "niedokończonych życzeń",
+  ]);
+  return `${formatFileCount(files)}, ${drafts} ${wishes}`;
 }

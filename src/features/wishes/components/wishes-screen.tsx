@@ -79,6 +79,7 @@ export function WishesScreen({
   if (wishes.status === "loading") {
     content = (
       <div
+        role="status"
         aria-busy="true"
         aria-label="Ładowanie księgi gości"
         className="flex flex-col gap-3"

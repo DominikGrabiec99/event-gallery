@@ -5,7 +5,11 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
-import { createPanelEvent, saveSettings } from "../helpers/admin-events";
+import {
+  createPanelEvent,
+  saveSettings,
+  setEventPassword,
+} from "../helpers/admin-events";
 import { openStoringContext } from "../helpers/context";
 import { fixture, tiles, uploadRow as row, wishCards } from "../helpers/guest";
 
@@ -247,9 +251,7 @@ test("hasło włączone przed powrotem: ekran hasła bez pętli, potem wysyłka"
   const admin = await context.newPage();
   await admin.goto(`${panel}/settings`);
   await admin.waitForLoadState("networkidle");
-  await admin.getByLabel(/Hasło dla gości/).fill("tajne-haslo");
-  await admin.getByRole("button", { name: "Ustaw hasło" }).click();
-  await expect(admin.getByText("Zapisano hasło.")).toBeVisible();
+  await setEventPassword(admin, "tajne-haslo");
   // Organizator i gość to różne telefony: bez ciasteczka dostępu.
   await context.clearCookies();
 

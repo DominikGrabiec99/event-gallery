@@ -66,6 +66,7 @@ export function uploadNotices(
   items: Items,
   states: States,
   restored: RestoreState,
+  limits: GuestLimits,
 ): Notice[] {
   const notices: Notice[] = [];
   const gone = items.filter((item) => item.status === "gone");
@@ -117,12 +118,17 @@ export function uploadNotices(
     });
   }
   // Te pliki same nie ruszą, więc pasek nie może o nich milczeć.
-  const failed = items.filter((item) => item.status === "failed").length;
+  // Także odrzucone przez limit, który organizator zdążył podnieść.
+  const failed = items.filter(
+    (item) => item.status === "failed" || fitsLimitsNow(item, limits),
+  ).length;
   if (failed) {
     const verb = pluralPl(failed, ["czeka", "czekają", "czeka"]);
     notices.push({ text: `${count(failed, FILES)} ${verb} na „Ponów”.` });
   }
-  const overLimit = items.filter((item) => item.limit).length;
+  const overLimit = items.filter(
+    (item) => item.limit && !fitsLimitsNow(item, limits),
+  ).length;
   if (overLimit) {
     const verb = pluralPl(overLimit, [
       "przekracza",
