@@ -150,7 +150,7 @@ export async function createUpload(
   if (existing && isAccepted(existing)) {
     // Plik mógł się zapisać, a publikacja wpisu nie.
     if (existing.wishId && existing.status !== "hidden") {
-      await publishDraftWish(db, event, existing.wishId);
+      await publishDraftWish(db, event, existing.wishId, existing.status);
     }
     return { mediaId: existing.id, done: true };
   }
@@ -252,7 +252,7 @@ export async function completeUpload(
   if (record.status !== "uploading") {
     // Plik mógł się zapisać, a publikacja wpisu nie — ponowienie ją dokańcza.
     if (record.wishId && ["visible", "pending"].includes(record.status)) {
-      await publishDraftWish(db, event, record.wishId);
+      await publishDraftWish(db, event, record.wishId, record.status);
     }
     return { status: record.status };
   }

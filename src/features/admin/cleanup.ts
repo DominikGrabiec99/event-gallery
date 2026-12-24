@@ -1,14 +1,16 @@
 /**
  * Sprzątanie tego, co utknęło: porzucone wysyłki i wpisy-szkice. Kasujemy
  * tylko to, czego nikt nie widział i co nie dotarło w całości (albo zostało
- * zastąpione); reszta trafia do decyzji organizatora. Bez `getEnv()`, żeby
- * dało się wywołać z crona (Faza 8).
+ * zastąpione); reszta trafia do decyzji organizatora. Tryb `recover` (przed
+ * usunięciem wydarzenia) niczego nie kasuje, za to ratuje także świeże.
+ * Bez `getEnv()`, żeby dało się wywołać z crona (Faza 8).
  */
 import {
   and,
   count,
   eq,
   exists,
+  gt,
   inArray,
   lt,
   notExists,
@@ -29,8 +31,11 @@ import { MODERATION_STATUSES } from "@/lib/validation/moderation";
 
 /** Dłużej niż 30 dni, przez które telefon gościa może jeszcze dosłać plik. */
 const STALE_MS = 45 * 24 * 60 * 60 * 1000;
-const FILES_PER_STEP = 100;
-const WISHES_PER_STEP = 40;
+/** Gość może jeszcze dosyłać załącznik do tak świeżego szkicu. */
+const RECOVER_DRAFT_AGE_MS = 60 * 60 * 1000;
+/** Plik to kilka wywołań R2 i D1, a żądanie ma ich ograniczoną liczbę. */
+const FILES_PER_STEP = 20;
+const WISHES_PER_STEP = 20;
 
 export type CleanupStep = {
   done: boolean;
@@ -40,10 +45,19 @@ export type CleanupStep = {
   published: number;
   wishesToApproval: number;
   filesToApproval: number;
+  /** Dokąd doszedł przegląd plików; następny krok zaczyna dalej. */
+  after?: string;
 };
 
-function leftoverConditions(db: Db, eventId: string, now: number) {
+type CleanupOptions = { recover?: boolean; after?: string; now?: number };
+
+function leftoverConditions(
+  db: Db,
+  eventId: string,
+  { recover, after, now = Date.now() }: CleanupOptions,
+) {
   const cutoff = now - STALE_MS;
+  const draftCutoff = recover ? now - RECOVER_DRAFT_AGE_MS : cutoff;
   const acceptedAttachment = db
     .select({ id: media.id })
     .from(media)
@@ -57,15 +71,21 @@ function leftoverConditions(db: Db, eventId: string, now: number) {
   return {
     files: and(
       eq(media.eventId, eventId),
-      inArray(media.status, ["uploading", "failed"]),
-      lt(media.createdAt, cutoff),
+      // `failed` (zastąpionych) nie ratujemy, więc ratunek ich nie przegląda.
+      recover
+        ? eq(media.status, "uploading")
+        : and(
+            inArray(media.status, ["uploading", "failed"]),
+            lt(media.createdAt, cutoff),
+          ),
+      after ? gt(media.id, after) : undefined,
     )!,
     /** Załącznik dotarł, a publikacja wpisu nie. */
     unpublished: and(draft, exists(acceptedAttachment))!,
     abandoned: and(
       draft,
       notExists(acceptedAttachment),
-      lt(wishes.createdAt, cutoff),
+      lt(wishes.createdAt, draftCutoff),
     )!,
   };
 }
@@ -76,21 +96,27 @@ export async function countLeftovers(
   eventId: string,
   now = Date.now(),
 ): Promise<{ files: number; wishes: number }> {
-  const conditions = leftoverConditions(db, eventId, now);
-  const wishCount = async (where: SQL) => {
-    const [row] = await db.select({ count: count() }).from(wishes).where(where);
-    return row.count;
-  };
+  const conditions = leftoverConditions(db, eventId, { now });
   const [files] = await db
     .select({ count: count() })
     .from(media)
     .where(conditions.files);
   return {
     files: files.count,
-    wishes:
-      (await wishCount(conditions.unpublished)) +
-      (await wishCount(conditions.abandoned)),
+    wishes: await countWishes(db, conditions),
   };
+}
+
+async function countWishes(
+  db: Db,
+  { unpublished, abandoned }: { unpublished: SQL; abandoned: SQL },
+): Promise<number> {
+  let total = 0;
+  for (const where of [unpublished, abandoned]) {
+    const [row] = await db.select({ count: count() }).from(wishes).where(where);
+    total += row.count;
+  }
+  return total;
 }
 
 /**
@@ -129,16 +155,21 @@ async function cleanupFiles(
   storage: StorageAdapter,
   eventId: string,
   where: SQL,
+  recover: boolean,
 ) {
   const records = await db
     .select()
     .from(media)
     .where(where)
+    .orderBy(media.id)
     .limit(FILES_PER_STEP);
   const dead: MediaRecord[] = [];
   let filesToApproval = 0;
   for (const record of records) {
-    if (!(await rescueUpload(db, storage, record))) dead.push(record);
+    if (!(await rescueUpload(db, storage, record))) {
+      // Niekompletna świeża wysyłka może jeszcze trwać.
+      if (!recover) dead.push(record);
+    }
     // Załącznik liczy się razem ze swoim wpisem.
     else if (!record.wishId) filesToApproval++;
   }
@@ -149,7 +180,12 @@ async function cleanupFiles(
     bumpWhen: false,
   });
   if (!deleted) throw new Error("cleanup: nie udało się usunąć plików");
-  return { removed: dead.length, filesToApproval };
+  return {
+    removed: dead.length,
+    filesToApproval,
+    after: records.at(-1)?.id,
+    more: records.length === FILES_PER_STEP,
+  };
 }
 
 /** Wpisy, których załącznik dotarł: status wpisu idzie za załącznikiem. */
@@ -175,10 +211,8 @@ async function publishArrived(db: Db, event: EventRecord, where: SQL) {
         .where(and(eq(wishes.id, wish.id), eq(wishes.status, "draft")));
       continue;
     }
-    // Niezatwierdzony załącznik nie może stać się widoczny razem z wpisem.
-    const requireApproval = event.requireApproval || status === "pending";
-    await publishDraftWish(db, { ...event, requireApproval }, wish.id);
-    if (requireApproval) wishesToApproval++;
+    await publishDraftWish(db, event, wish.id, status);
+    if (event.requireApproval || status === "pending") wishesToApproval++;
     else published++;
   }
   return { published, wishesToApproval };
@@ -188,11 +222,17 @@ export async function cleanupEventStep(
   db: Db,
   storage: StorageAdapter,
   event: EventRecord,
-  now = Date.now(),
+  options: CleanupOptions = {},
 ): Promise<CleanupStep> {
-  const conditions = leftoverConditions(db, event.id, now);
+  const conditions = leftoverConditions(db, event.id, options);
   // Najpierw pliki: uratowany załącznik publikuje potem swój wpis.
-  const files = await cleanupFiles(db, storage, event.id, conditions.files);
+  const { more, ...files } = await cleanupFiles(
+    db,
+    storage,
+    event.id,
+    conditions.files,
+    options.recover ?? false,
+  );
   const arrived = await publishArrived(db, event, conditions.unpublished);
   // Stare szkice bez załącznika: tekst gościa nie ginie, decyduje organizator.
   const abandoned = await db
@@ -212,9 +252,8 @@ export async function cleanupEventStep(
       ),
     )
     .returning({ id: wishes.id });
-  const left = await countLeftovers(db, event.id, now);
   return {
-    done: left.files === 0 && left.wishes === 0,
+    done: !more && (await countWishes(db, conditions)) === 0,
     ...files,
     published: arrived.published,
     wishesToApproval: arrived.wishesToApproval + abandoned.length,

@@ -11,7 +11,8 @@ import type { UploadVault } from "./vault";
 
 const CHANNEL = "event-gallery:uploads";
 const ANSWER_MS = 1_000;
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Tyle telefon przechowuje niewysłane pliki. */
+export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_INTERRUPTIONS = 3;
 const INTERRUPTED_MESSAGE =
   "Wysyłanie tego pliku kilka razy się przerwało. Naciśnij „Ponów”.";

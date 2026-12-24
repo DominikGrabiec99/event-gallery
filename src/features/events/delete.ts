@@ -3,38 +3,16 @@
  * (goście przestają widzieć wydarzenie), potem kroki, z których każdy robi
  * jedną porcję i można go bezpiecznie powtórzyć po przerwaniu.
  */
-import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { events, media, passwordAttempts, wishes } from "@/lib/db/schema";
 import { eventPrefix } from "@/lib/storage/keys";
 import type { StorageAdapter } from "@/lib/storage/types";
 import { sameEventName, type DeleteEventInput } from "@/lib/validation/events";
-import { MODERATION_STATUSES } from "@/lib/validation/moderation";
 
 /** Najwięcej kluczy, jakie R2 listuje i usuwa jednym wywołaniem. */
 const KEYS_PER_STEP = 1000;
 const ROWS_PER_STEP = 500;
-
-/** Ile plików i wpisów zniknie razem z wydarzeniem (bez niedokończonych). */
-export async function countEventContent(
-  db: Db,
-  eventId: string,
-): Promise<{ files: number; wishes: number }> {
-  const [files] = await db
-    .select({ count: count() })
-    .from(media)
-    .where(
-      and(
-        eq(media.eventId, eventId),
-        inArray(media.status, [...MODERATION_STATUSES]),
-      ),
-    );
-  const [written] = await db
-    .select({ count: count() })
-    .from(wishes)
-    .where(and(eq(wishes.eventId, eventId), ne(wishes.status, "draft")));
-  return { files: files.count, wishes: written.count };
-}
 
 /** false, gdy wydarzenia nie ma albo przepisana nazwa się nie zgadza. */
 export async function startEventDeletion(

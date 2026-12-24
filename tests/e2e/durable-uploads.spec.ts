@@ -1,44 +1,25 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import {
   test as base,
   expect,
-  webkit,
   type BrowserContext,
   type Page,
   type Route,
 } from "@playwright/test";
 import { createPanelEvent, saveSettings } from "../helpers/admin-events";
+import { openStoringContext } from "../helpers/context";
 import { fixture, tiles, uploadRow as row, wishCards } from "../helpers/guest";
 
-/**
- * WebKit w zwykłym (ulotnym) kontekście nie zapisuje plików w IndexedDB,
- * więc dostaje profil na dysku, jak prawdziwe Safari.
- */
 const test = base.extend({
   context: async ({ browserName, browser }, provide, testInfo) => {
-    const options = testInfo.project.use;
-    // Nie w `test-results`: WebKit nie przyjmuje polskich liter w ścieżce.
-    const profile =
-      browserName === "webkit"
-        ? await mkdtemp(path.join(tmpdir(), "webkit-profile-"))
-        : null;
-    const context: BrowserContext = profile
-      ? await webkit.launchPersistentContext(profile, options)
-      : await browser.newContext(options);
-    // Przeładowanie z niewysłanymi plikami pyta o potwierdzenie.
-    context.on("page", acceptDialogs);
-    context.pages().forEach(acceptDialogs);
+    const { context, close } = await openStoringContext(
+      browserName,
+      browser,
+      testInfo.project.use,
+    );
     await provide(context);
-    await context.close();
-    if (profile) await rm(profile, { recursive: true, force: true });
+    await close();
   },
 });
-
-function acceptDialogs(page: Page) {
-  page.on("dialog", (dialog) => void dialog.accept().catch(() => {}));
-}
 
 const SAVED = /pliki poczekają w tym telefonie/;
 const notices = (page: Page) =>
@@ -451,4 +432,37 @@ test("stara karta wstrzymana po zmianie linku nie blokuje nowej", async ({
   await sentAll(fresh, 1);
   await expect(row(page, "photo.jpg")).toHaveCount(0);
   await expectInGallery(fresh, newLink, 1);
+});
+
+test("usunięty po dotarciu pliku znika z serwera, także po braku sieci", async ({
+  page,
+}) => {
+  const { guestLink } = await openUpload(page, "Usunięty w drodze");
+  const isDelete = /\/media\/[^/?]+$/;
+  // Plik dociera, ale potwierdzenie i usunięcie nie przechodzą.
+  await page.route(/\/complete$/, (route) => route.abort());
+  await page.route(isDelete, (route) => route.abort());
+  const stored = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      isFilePut(new URL(response.url())),
+  );
+  await pick(page, "photo.jpg");
+  await stored;
+  const failed = page.waitForEvent(
+    "requestfailed",
+    (request) => request.method() === "DELETE",
+  );
+  await page.getByRole("button", { name: "Usuń photo.jpg z listy" }).click();
+  await failed;
+  await expect(row(page, "photo.jpg")).toHaveCount(0);
+
+  await page.unroute(isDelete);
+  const deleted = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await page.reload();
+  expect((await deleted).status()).toBe(204);
+  await page.goto(`${guestLink}/gallery`);
+  await expect(tiles(page)).toHaveCount(0);
 });

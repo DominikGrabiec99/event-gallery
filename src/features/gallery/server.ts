@@ -115,11 +115,16 @@ export async function deleteOwnMedia(
     mediaId,
     guestId,
   });
-  // Załącznik wpisu usuwa się razem z wpisem w księdze gości.
-  if (!record || record.wishId) return mediaNotFound();
+  if (!record) return mediaNotFound();
+  // Niedokończonej wysyłki nie było na żadnej liście.
+  const unfinished =
+    record.status === "uploading" || record.status === "failed";
+  // Przyjęty załącznik wpisu usuwa się razem z wpisem w księdze gości.
+  if (record.wishId && !unfinished) return mediaNotFound();
   const deleted = await deleteContent(db, storage, {
     eventId: event.id,
     media: [record],
+    bumpWhen: unfinished ? false : undefined,
   });
   return deleted
     ? new Response(null, { status: 204 })

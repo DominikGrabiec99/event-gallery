@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { requireAdmin } from "@/features/admin/auth";
 import { recordFilename, toDownloadFile } from "@/features/download/server";
 import { getEventById } from "@/features/events/queries";
@@ -69,7 +69,10 @@ function exportedStatuses(unpublished: boolean): ModerationStatus[] {
  * Pliki objęte eksportem (wymaga złączenia z `wishes`). O załączniku wpisu
  * decyduje status wpisu; szkice i niedokończone wysyłki odpadają.
  */
-function exportConditions(event: EventRecord, unpublished: boolean) {
+function exportConditions(
+  event: Pick<EventRecord, "id">,
+  unpublished: boolean,
+) {
   const statuses = exportedStatuses(unpublished);
   return [
     eq(media.eventId, event.id),
@@ -79,6 +82,19 @@ function exportConditions(event: EventRecord, unpublished: boolean) {
       inArray(wishes.status, statuses),
     )!,
   ];
+}
+
+/** Ile plików obejmuje pełny eksport (z ukrytymi i oczekującymi). */
+export async function countExportFiles(
+  db: Db,
+  eventId: string,
+): Promise<number> {
+  const [row] = await db
+    .select({ count: count() })
+    .from(media)
+    .leftJoin(wishes, eq(media.wishId, wishes.id))
+    .where(and(...exportConditions({ id: eventId }, true)));
+  return row.count;
 }
 
 /** Folder i autor pliku w archiwum (autor zawsze, także bez podpisów u gości). */

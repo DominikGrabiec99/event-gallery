@@ -1,3 +1,4 @@
+import { getDeletionCounts } from "@/features/admin/counts";
 import {
   exportRoute,
   listExportFiles,
@@ -15,7 +16,10 @@ export const GET = exportRoute(async (event, request) => {
   // Stan wpisów z chwili wczytania listy; późniejsze zmiany po odświeżeniu.
   const summary = query.cursor
     ? undefined
-    : await wishesSummary(db, event, unpublished);
+    : {
+        ...(await wishesSummary(db, event, unpublished)),
+        outside: (await getDeletionCounts(db, event.id)).outside,
+      };
   const page = await listExportFiles(db, event, {
     unpublished,
     cursor: query.cursor,

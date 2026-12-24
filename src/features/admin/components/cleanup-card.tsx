@@ -2,20 +2,10 @@
 
 import { BrushCleaning } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field-error";
 import { StatusNotice } from "@/components/ui/status-notice";
-import { useSteppedAction } from "@/lib/hooks/use-stepped-action";
-import { cleanupEventStepAction } from "../actions";
-import { callAction } from "../call-action";
-
-const NOTHING = {
-  removed: 0,
-  published: 0,
-  wishesToApproval: 0,
-  filesToApproval: 0,
-};
+import { useCleanup } from "../use-cleanup";
 
 /** Niedokończone wysyłki i wpisy; bez nich karty nie widać. */
 export function CleanupCard({
@@ -28,25 +18,11 @@ export function CleanupCard({
   wishes: number;
 }) {
   const router = useRouter();
-  const [totals, setTotals] = useState(NOTHING);
-  const [finished, setFinished] = useState(false);
-  const cleanup = useSteppedAction(async () => {
-    const step = await callAction(() => cleanupEventStepAction(eventId));
-    setTotals((sum) => ({
-      removed: sum.removed + step.removed,
-      published: sum.published + step.published,
-      wishesToApproval: sum.wishesToApproval + step.wishesToApproval,
-      filesToApproval: sum.filesToApproval + step.filesToApproval,
-    }));
-    return step;
-  });
+  const cleanup = useCleanup(eventId, false);
+  const { totals, finished } = cleanup;
 
   async function start() {
-    setFinished(false);
-    setTotals(NOTHING);
-    if (!(await cleanup.run())) return;
-    setFinished(true);
-    router.refresh();
+    if (await cleanup.start()) router.refresh();
   }
 
   const leftovers = files + wishes > 0;

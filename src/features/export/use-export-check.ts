@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api/client";
 import { LIST_FAILED, requestExportFiles } from "./api-client";
 import { hasUnconfirmedPack, missingFiles, wishesCoverage } from "./coverage";
+import type { OutsideExport } from "@/lib/validation/export";
 import { isExportKey, readSavedPacks, readWishesStamps } from "./saved-packs";
 
 type ExportCheck = {
@@ -13,6 +14,10 @@ type ExportCheck = {
   wishesMissing: boolean;
   /** Coś przekazano do pobrania bez potwierdzenia zapisu. */
   unconfirmed: boolean;
+  /** Tego nie ma w żadnym eksporcie. */
+  outside: OutsideExport;
+  /** Ile plików i wpisów obejmuje eksport. */
+  total: { files: number; wishes: number };
 };
 
 export type ExportCheckState =
@@ -23,10 +28,8 @@ export type ExportCheckState =
 /** Czy w tej przeglądarce pobrano już wszystko (z ukrytymi i oczekującymi). */
 async function checkExport(eventId: string): Promise<ExportCheckState> {
   try {
-    const { files, wishesStamp, wishesCount } = await requestExportFiles(
-      eventId,
-      true,
-    );
+    const { files, wishesStamp, wishesCount, outside } =
+      await requestExportFiles(eventId, true);
     const saved = readSavedPacks(eventId);
     const spis = wishesCoverage(
       { current: wishesStamp, downloaded: readWishesStamps(eventId) },
@@ -34,6 +37,8 @@ async function checkExport(eventId: string): Promise<ExportCheckState> {
     );
     return {
       status: "ready",
+      outside,
+      total: { files: files.length, wishes: wishesCount },
       missing: missingFiles(files, saved),
       wishesMissing: wishesCount > 0 && spis !== "current",
       // Sam spis (bez plików) przeglądarka też tylko przekazuje do pobrania.
@@ -45,13 +50,18 @@ async function checkExport(eventId: string): Promise<ExportCheckState> {
   }
 }
 
+export function hasOutsideExport({ files, drafts }: OutsideExport): boolean {
+  return files > 0 || drafts > 0;
+}
+
 /** Komplet, którego przeglądarka jest pewna. */
 export function isExportConfirmed(state: ExportCheckState): boolean {
   return (
     state.status === "ready" &&
     state.missing === 0 &&
     !state.wishesMissing &&
-    !state.unconfirmed
+    !state.unconfirmed &&
+    !hasOutsideExport(state.outside)
   );
 }
 

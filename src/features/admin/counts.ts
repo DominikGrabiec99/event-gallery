@@ -1,11 +1,13 @@
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { cache } from "react";
+import { countExportFiles } from "@/features/export/server";
 import { getDb, type Db } from "@/lib/db/client";
 import { media, wishes, type MediaRecord } from "@/lib/db/schema";
 import {
   MODERATION_STATUSES,
   type ModerationStatus,
 } from "@/lib/validation/moderation";
+import type { OutsideExport } from "@/lib/validation/export";
 
 export type StatusCounts = Record<ModerationStatus, number>;
 
@@ -67,6 +69,42 @@ export async function getEventCounts(
     files,
     wishes: wishCounts,
     pending: files.pending + wishCounts.pending,
+  };
+}
+
+export type DeletionCounts = {
+  /** Pliki i wpisy, które obejmuje pełny eksport. */
+  files: number;
+  wishes: number;
+  /** Zniknie bez kopii: niedokończone wysyłki i wpisy w każdym wieku. */
+  outside: OutsideExport;
+};
+
+/** Wszystko, co zniknie razem z wydarzeniem, z podziałem na eksport i resztę. */
+export async function getDeletionCounts(
+  db: Db,
+  eventId: string,
+): Promise<DeletionCounts> {
+  const [all] = await db
+    .select({ count: count() })
+    .from(media)
+    .where(eq(media.eventId, eventId));
+  const wishRows = await db
+    .select({ status: wishes.status, count: count() })
+    .from(wishes)
+    .where(eq(wishes.eventId, eventId))
+    .groupBy(wishes.status);
+  const exported = await countExportFiles(db, eventId);
+  let written = 0;
+  let drafts = 0;
+  for (const row of wishRows) {
+    if (row.status === "draft") drafts += row.count;
+    else written += row.count;
+  }
+  return {
+    files: exported,
+    wishes: written,
+    outside: { files: all.count - exported, drafts },
   };
 }
 

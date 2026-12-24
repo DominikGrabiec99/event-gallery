@@ -13,6 +13,7 @@ import { StatusNotice } from "@/components/ui/status-notice";
 import { callAction } from "@/features/admin/call-action";
 import { clearSavedPacks } from "@/features/export/saved-packs";
 import {
+  hasOutsideExport,
   isExportConfirmed,
   useExportCheck,
   type ExportCheckState,
@@ -25,6 +26,7 @@ import { useSteppedAction } from "@/lib/hooks/use-stepped-action";
 import { deleteEventSchema, sameEventName } from "@/lib/validation/events";
 import { purgeEventStepAction, startEventDeletionAction } from "../actions";
 import { CheckboxField } from "./checkbox-field";
+import { RecoverOutside } from "./recover-outside";
 
 function ExportStatus({
   state,
@@ -56,8 +58,9 @@ function ExportStatus({
       </div>
     );
   }
-  const { missing, wishesMissing, unconfirmed } = state;
-  const complete = missing === 0 && !wishesMissing;
+  const { missing, wishesMissing, unconfirmed, outside } = state;
+  const hasOutside = hasOutsideExport(outside);
+  const complete = missing === 0 && !wishesMissing && !hasOutside;
   return (
     <div className="flex flex-col items-start gap-2">
       <div
@@ -73,6 +76,18 @@ function ExportStatus({
         {wishesMissing && (
           <p className="text-destructive">
             Spis wpisów nie został pobrany albo jest nieaktualny.
+          </p>
+        )}
+        {hasOutside && (
+          <p className="text-destructive">
+            Tego nie ma w eksporcie: {formatFileCount(outside.files)},{" "}
+            {outside.drafts}{" "}
+            {pluralPl(outside.drafts, [
+              "niedokończone życzenie",
+              "niedokończone życzenia",
+              "niedokończonych życzeń",
+            ])}
+            .
           </p>
         )}
         {complete && (
@@ -120,7 +135,8 @@ export function DeleteEventPanel({
   const [done, setDone] = useState(false);
   const [removed, setRemoved] = useState(0);
   const [name, setName] = useState("");
-  const [acknowledged, setAcknowledged] = useState(false);
+  /** Stan eksportu, przy którym zaznaczono potwierdzenie. */
+  const [acknowledgedFor, setAcknowledgedFor] = useState<string>();
   const [nameError, setNameError] = useState<string>();
   const exportCheck = useExportCheck(eventId, !started && !deleting);
   const submission = useAsyncAction();
@@ -150,7 +166,11 @@ export function DeleteEventPanel({
     await submission.run(async () => {
       // Od ostatniego sprawdzenia goście mogli coś dodać.
       const fresh = await exportCheck.check();
-      if (!isExportConfirmed(fresh) && !acknowledged) {
+      // Zmiana liczb unieważnia potwierdzenie.
+      if (
+        !isExportConfirmed(fresh) &&
+        acknowledgedFor !== JSON.stringify(fresh)
+      ) {
         throw new Error(
           "Nie mamy potwierdzonego kompletu. Pobierz brakujące rzeczy albo zaznacz, że rozumiesz skutki.",
         );
@@ -204,6 +224,7 @@ export function DeleteEventPanel({
   const empty = files === 0 && wishes === 0;
   const confirmed = isExportConfirmed(exportCheck.state);
   const checking = exportCheck.state.status === "checking";
+  const shown = JSON.stringify(exportCheck.state);
 
   return (
     <div className="flex flex-col gap-6">
@@ -226,6 +247,14 @@ export function DeleteEventPanel({
           state={exportCheck.state}
           empty={empty}
           onRetry={() => void exportCheck.check()}
+        />
+        <RecoverOutside
+          eventId={eventId}
+          outside={
+            exportCheck.state.status === "ready" &&
+            hasOutsideExport(exportCheck.state.outside)
+          }
+          onRecovered={() => void exportCheck.check()}
         />
         <Button asChild variant={confirmed ? "outline" : "default"}>
           <Link href={`/admin/events/${eventId}/export`}>
@@ -258,8 +287,10 @@ export function DeleteEventPanel({
           <CheckboxField
             name="acknowledged"
             label="Rozumiem, że niepobranych plików nie da się odzyskać"
-            checked={acknowledged}
-            onChange={setAcknowledged}
+            checked={acknowledgedFor === shown}
+            onChange={(checked) =>
+              setAcknowledgedFor(checked ? shown : undefined)
+            }
           />
         )}
         <FormError>{submission.error}</FormError>

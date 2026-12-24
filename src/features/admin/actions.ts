@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { getEventById } from "@/features/events/queries";
 import { getDb } from "@/lib/db/client";
 import { getStorage } from "@/lib/storage";
-import { idSchema } from "@/lib/validation/common";
 import {
+  cleanupStepSchema,
   moderateMediaSchema,
   moderateWishSchema,
+  type CleanupStepInput,
   type ModerateMediaInput,
   type ModerateWishInput,
 } from "@/lib/validation/moderation";
@@ -54,7 +55,7 @@ export async function moderateWishAction(
 
 /** Jedna porcja sprzątania niedokończonych wysyłek i wpisów. */
 export async function cleanupEventStepAction(
-  eventId: string,
+  input: CleanupStepInput,
 ): Promise<ActionResult<CleanupStep>> {
   await requireAdmin();
   const failed = {
@@ -62,9 +63,10 @@ export async function cleanupEventStepAction(
     message: "Nie udało się posprzątać. Spróbuj ponownie.",
   };
   try {
-    const event = await getEventById(getDb(), idSchema.parse(eventId));
+    const { eventId, ...options } = cleanupStepSchema.parse(input);
+    const event = await getEventById(getDb(), eventId);
     if (!event || event.deletingAt !== null) return failed;
-    const step = await cleanupEventStep(getDb(), getStorage(), event);
+    const step = await cleanupEventStep(getDb(), getStorage(), event, options);
     return { ok: true, ...step };
   } catch (error) {
     console.error("cleanupEventStep failed", error);

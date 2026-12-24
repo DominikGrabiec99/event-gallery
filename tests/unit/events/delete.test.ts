@@ -1,10 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import {
-  countEventContent,
-  purgeEventStep,
-  startEventDeletion,
-} from "@/features/events/delete";
+import { getDeletionCounts } from "@/features/admin/counts";
+import { purgeEventStep, startEventDeletion } from "@/features/events/delete";
 import { events, media, passwordAttempts, wishes } from "@/lib/db/schema";
 import { eventPrefix, originalKey, thumbKey } from "@/lib/storage/keys";
 import {
@@ -210,10 +207,22 @@ describe("usuwanie porcjami", () => {
   });
 });
 
-it("liczy to, co dotarło: bez niedokończonych plików i szkiców", async () => {
+it("liczy osobno to, co obejmuje eksport, i resztę w każdym wieku", async () => {
   const event = await seedFull();
-  expect(await countEventContent(ctx.db, event.id)).toEqual({
+  expect(await getDeletionCounts(ctx.db, event.id)).toEqual({
     files: 2,
     wishes: 1,
+    outside: { files: 1, drafts: 1 },
+  });
+
+  // Przyjęty załącznik pod szkicem i świeży plik w trakcie wysyłki.
+  const draft = await seedWish(ctx.db, event.id, { status: "draft" });
+  await seedFile(event, { wishId: draft.id });
+  await seedFile(event, { status: "uploading", thumbKey: null });
+  await seedFile(event, { status: "failed", thumbKey: null });
+  expect(await getDeletionCounts(ctx.db, event.id)).toEqual({
+    files: 2,
+    wishes: 1,
+    outside: { files: 4, drafts: 2 },
   });
 });

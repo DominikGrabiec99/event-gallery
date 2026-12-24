@@ -1,8 +1,8 @@
 import {
   isRemoved,
   readUploads,
+  retombstone,
   swept,
-  tombstone,
   type UploadStore,
 } from "@/features/upload/store";
 import type { UploadRecord } from "@/lib/validation/upload-record";
@@ -31,10 +31,6 @@ export function createMemoryUploadStore() {
 
   const find = (id: string) =>
     readUploads([records.get(id)]).records[0] ?? null;
-  const drop = (id: string) => {
-    records.set(id, tombstone(id));
-    files.delete(id);
-  };
 
   const store: UploadStore = {
     list: () =>
@@ -75,7 +71,20 @@ export function createMemoryUploadStore() {
       }),
     getFile: (id) => operation("getFile", () => files.get(id) ?? null),
     removeFile: (id) => operation("removeFile", () => void files.delete(id)),
-    remove: (ids) => operation("remove", () => ids.forEach(drop)),
+    remove: (ids, deletions = {}) =>
+      operation("remove", () => {
+        for (const id of ids) {
+          records.set(id, retombstone(records.get(id), id, deletions[id]));
+          files.delete(id);
+        }
+      }),
+    forgetDeletion: (id) =>
+      operation("forgetDeletion", () => {
+        const value = records.get(id);
+        if (isRemoved(value)) {
+          records.set(id, { ...(value as object), deletion: undefined });
+        }
+      }),
   };
 
   return {

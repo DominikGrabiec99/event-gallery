@@ -435,32 +435,39 @@ const errorCode = async (response: Response) =>
   ((await response.json()) as { error: { code: string } }).error.code;
 
 describe("usuwanie przez gościa", () => {
-  it("plik: podbija rewizję", async () => {
+  const removeOwn = (
+    event: Parameters<typeof deleteOwnMedia>[2],
+    file: { id: string; guestId: string },
+  ) => deleteOwnMedia(db, storage, event, file.id, file.guestId);
+
+  it.each([
+    ["plik z galerii: podbija rewizję", "visible", false, 1],
+    ["załącznik w wysyłce: bez rewizji", "uploading", true, 0],
+    ["załącznik zastąpiony: bez rewizji", "failed", true, 0],
+  ] as const)("%s", async (_name, status, attached, bumps) => {
     const event = await seedEvent(db);
-    const file = await seedMedia(db, bucket, event.id);
-    const response = await deleteOwnMedia(
-      db,
-      storage,
-      event,
-      file.id,
-      file.guestId,
-    );
-    expect(response.status).toBe(204);
+    const wish = await seedWish(db, event.id, { status: "draft" });
+    const file = await seedMedia(db, bucket, event.id, {
+      wishId: attached ? wish.id : null,
+      status,
+    });
+    expect((await removeOwn(event, file)).status).toBe(204);
     expect(await mediaById(file.id)).toBeUndefined();
-    expect(await revision(event.id)).toBe(1);
+    expect(await revision(event.id)).toBe(bumps);
+  });
+
+  it("przyjętego załącznika nie usuwa się osobno", async () => {
+    const { event, file } = await seedWishWithAttachment("visible");
+    const response = await removeOwn(event, file);
+    expect(await errorCode(response)).toBe("MEDIA_NOT_FOUND");
+    expect(await mediaById(file.id)).toBeDefined();
   });
 
   it("plik: błąd storage zostawia rekord i zwraca DELETE_FAILED", async () => {
     const event = await seedEvent(db);
     const file = await seedMedia(db, bucket, event.id);
     const restore = breakStorage();
-    const response = await deleteOwnMedia(
-      db,
-      storage,
-      event,
-      file.id,
-      file.guestId,
-    );
+    const response = await removeOwn(event, file);
     restore();
     expect(await errorCode(response)).toBe("DELETE_FAILED");
     expect(await mediaById(file.id)).toBeDefined();

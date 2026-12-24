@@ -1,4 +1,4 @@
-import { desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { desc, eq, getTableColumns, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { events, type EventRecord } from "@/lib/db/schema";
 import type { CreateEventInput, EventSettings } from "@/lib/validation/events";
@@ -19,8 +19,17 @@ export const eventColumns = {
   limits: sql`coalesce(${limits}, '')`.mapWith(parseEventLimits),
 };
 
-export function listEvents(db: Db): Promise<EventRecord[]> {
-  return db.select(eventColumns).from(events).orderBy(desc(events.createdAt));
+/** Najpierw niedokończone usuwania (nie mogą utknąć na dalszej stronie), potem od najnowszych. */
+export function listEvents(
+  db: Db,
+  { limit = 50, offset = 0 } = {},
+): Promise<EventRecord[]> {
+  return db
+    .select(eventColumns)
+    .from(events)
+    .orderBy(desc(isNotNull(events.deletingAt)), desc(events.createdAt))
+    .limit(limit)
+    .offset(offset);
 }
 
 export async function getEventById(

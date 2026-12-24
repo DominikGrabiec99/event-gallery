@@ -1,6 +1,6 @@
 import { BackLink } from "@/components/ui/back-link";
 import { DeleteEventPanel } from "@/features/events/components/delete-event-panel";
-import { countEventContent } from "@/features/events/delete";
+import { getDeletionCounts } from "@/features/admin/counts";
 import { loadAdminEvent } from "@/features/events/load";
 import { getDb } from "@/lib/db/client";
 
@@ -9,7 +9,7 @@ export default async function DeleteEventPage({
 }: PageProps<"/admin/events/[id]/delete">) {
   const { id } = await params;
   const { event } = await loadAdminEvent(id, { allowDeleting: true });
-  const { files, wishes } = await countEventContent(getDb(), event.id);
+  const { files, wishes } = await getDeletionCounts(getDb(), event.id);
   const deleting = event.deletingAt !== null;
 
   return (

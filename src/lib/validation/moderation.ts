@@ -33,3 +33,12 @@ export const moderationSearchSchema = z.object({
   status: z.enum(MODERATION_STATUSES).optional().catch(undefined),
   cursor: cursorSchema.optional().catch(undefined),
 });
+
+/** Krok sprzątania; `recover` = ratunek przed usunięciem wydarzenia. */
+export const cleanupStepSchema = z.object({
+  eventId: idSchema,
+  recover: z.boolean(),
+  after: idSchema.optional(),
+});
+
+export type CleanupStepInput = z.infer<typeof cleanupStepSchema>;

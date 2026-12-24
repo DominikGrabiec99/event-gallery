@@ -71,7 +71,10 @@ export function PrivacyView({
           <p>
             Zdjęcia, filmy i życzenia widzą osoby, które mają link do tego
             wydarzenia (i hasło, jeśli jest ustawione). Organizator może
-            najpierw je zatwierdzać. Kto je widzi, może też zapisać je u siebie.
+            najpierw je zatwierdzać. Jeśli plik dotarł w całości, ale wysyłka
+            nie została potwierdzona, może go zobaczyć organizator. Pamiętaj, że
+            każdy, kto coś widzi, może zrobić sobie kopię, np. zrzutem ekranu,
+            także gdy pobieranie jest wyłączone.
           </p>
         </Section>
 
@@ -104,17 +107,18 @@ export function PrivacyView({
             Imię, numer przeglądarki, niedokończone życzenia i niewysłane pliki.
             Pliki znikają stąd po wysłaniu. Niewysłane kasujemy po 30 dniach,
             przy następnym otwarciu strony wydarzenia. Po wpisaniu hasła
-            zapisujemy ciasteczko na 30 dni. Nie używamy reklam ani narzędzi
-            śledzących.
+            zapisujemy ciasteczko na 30 dni. Jeśli usuniesz niewysłany plik bez
+            internetu, zapamiętujemy to, żeby dokończyć usuwanie po powrocie
+            sieci. Nie używamy reklam ani narzędzi śledzących.
           </p>
         </Section>
 
         <Section title="Jak usunąć">
           <p>
-            Swoje zdjęcie lub film usuniesz w galerii, w zakładce „Moje”, w tej
-            samej przeglądarce. Życzenia możesz poprawić lub usunąć przez 15
-            minut. O resztę, także o zdjęcie, na którym jesteś, poproś
-            organizatora. Nie cofniemy kopii, które ktoś już pobrał.
+            Swoje zdjęcie lub film z galerii usuniesz w galerii, w zakładce
+            „Moje”, w tej samej przeglądarce. Życzenia możesz poprawić lub
+            usunąć przez 15 minut. O resztę, także o zdjęcie, na którym jesteś,
+            poproś organizatora. Nie cofniemy kopii, które ktoś już pobrał.
           </p>
         </Section>
 

@@ -436,11 +436,15 @@ Kody QR działają, dopóki wydarzenie jest w sieci; psuje je zmiana linku, ukry
 - [x] Usuwanie całego wydarzenia (`/admin/events/[id]/delete`): pliki, wpisy i rekordy, porcjami, z dokończeniem po przerwaniu
 - [x] Sprzątanie osieroconych wysyłek i szkiców wpisów (karta w przeglądzie)
 
-**Zasady.** Nic z treści wydarzenia nie kasuje się automatycznie. Usuwanie wymaga przepisania nazwy, pokazuje stan eksportu w tej przeglądarce (z ukrytymi i oczekującymi), a bez potwierdzonego kompletu także świadomego potwierdzenia; tuż przed startem stan jest sprawdzany jeszcze raz.
+**Zasady.** Nic z treści wydarzenia nie kasuje się automatycznie. Usuwanie wymaga przepisania nazwy, pokazuje stan eksportu w tej przeglądarce (z ukrytymi i oczekującymi), a bez potwierdzonego kompletu także świadomego potwierdzenia; tuż przed startem stan jest sprawdzany jeszcze raz, a zmiana liczb unieważnia zaznaczone potwierdzenie. To, czego eksport nie obejmuje (szkice z załącznikami, `uploading`, `failed`, w każdym wieku), strona liczy osobno i wtedy nie ogłasza kompletu. „Odzyskaj do akceptacji” to sprzątanie w trybie ratunku: niczego nie kasuje, przenosi kompletne wysyłki (także świeże) i szkice starsze niż 1 h.
 
 **Usuwanie.** `deleting_at` ukrywa wydarzenie przed gośćmi (strony i API jak przy nieznanym linku), eksport odpowiada 404, a panel prowadzi tylko do dokończenia. Każdy krok to jedna porcja: do 1000 obiektów spod `events/<id>/`, potem do 500 rekordów plików, potem wpisy, na końcu próby hasła i wydarzenie. Każdy krok zaczyna od listy obiektów, więc wydarzenie znika dopiero przy pustym prefiksie.
 
-**Sprzątanie** (`cleanupEventStep`, bez `getEnv()`, do crona w Fazie 8). Wysyłki `uploading`/`failed` starsze niż 45 dni są kasowane; `uploading`, który dotarł w całości, zamiast tego trafia do akceptacji (przy widocznym wpisie: ukryty). Szkic z dosłanym załącznikiem publikuje się, a szkic bez załącznika starszy niż 45 dni czeka na akceptację.
+**Sprzątanie** (`cleanupEventStep`, bez `getEnv()`, do crona w Fazie 8). Wysyłki `uploading`/`failed` starsze niż 45 dni są kasowane; `uploading`, który dotarł w całości, zamiast tego trafia do akceptacji (przy widocznym wpisie: ukryty). Szkic z dosłanym załącznikiem publikuje się, a szkic bez załącznika starszy niż 45 dni czeka na akceptację. Krok to 20 plików i po 20 wpisów (limit zapytań na żądanie), a przegląd idzie kursorem po id.
+
+**Rezygnacja gościa z niepotwierdzonego pliku.** Usunięcie z kolejki pliku, który ma już `mediaId`, woła `DELETE /api/e/[token]/media/[mediaId]` (także dla niedokończonego załącznika). Gdy się nie uda, usunięcie czeka w śladzie w IndexedDB i jest ponawiane przy wejściu na stronę wydarzenia i po powrocie sieci, najdłużej 30 dni. Automatyczne porzucenie pliku przez aplikację serwera nie rusza.
+
+Lista `/admin` pokazuje po 50 wydarzeń (niedokończone usuwania najpierw).
 
 Znane ograniczenie: plik wysyłany w chwili usuwania, który skończy się po ostatnim kroku, zostaje w storage bez rekordu (patrz Faza 8).
 

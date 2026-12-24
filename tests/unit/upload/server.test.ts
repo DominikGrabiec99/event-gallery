@@ -178,6 +178,22 @@ describe("załącznik wpisu", () => {
       .where(eq(wishes.id, wishId!));
     expect(wish.status).toBe("visible");
   });
+
+  it("potwierdzenie uratowanego (oczekującego) pliku nie pokazuje go we wpisie", async () => {
+    const event = await seedEvent(ctx.db, { requireApproval: false });
+    const { guestId, wishId } = await draft(event);
+    const { mediaId } = await targets(event, uploadInput({ guestId, wishId }));
+    await ctx.db
+      .update(media)
+      .set({ status: "pending" })
+      .where(eq(media.id, mediaId));
+    await complete(event, mediaId, guestId);
+    const [wish] = await ctx.db
+      .select()
+      .from(wishes)
+      .where(eq(wishes.id, wishId!));
+    expect(wish.status).toBe("pending");
+  });
 });
 
 describe("wpis z identyfikatorem z przeglądarki", () => {

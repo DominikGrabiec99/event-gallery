@@ -19,6 +19,12 @@ import { requireAdmin } from "@/features/admin/auth";
 import { formatEventMeta } from "@/features/events/labels";
 import { listEvents } from "@/features/events/queries";
 import { getDb } from "@/lib/db/client";
+import { listPageSchema } from "@/lib/validation/events";
+
+const PAGE_SIZE = 50;
+
+const pagePath = (page: number) =>
+  page === 1 ? "/admin" : `/admin?page=${page}`;
 
 function NewEventButton() {
   return (
@@ -35,14 +41,19 @@ export default async function AdminEventsPage({
   searchParams,
 }: PageProps<"/admin">) {
   await requireAdmin();
-  const events = await listEvents(getDb());
-  const { deleted } = await searchParams;
+  const { deleted, page: requested } = await searchParams;
+  const page = listPageSchema.parse(requested);
+  const found = await listEvents(getDb(), {
+    limit: PAGE_SIZE + 1,
+    offset: (page - 1) * PAGE_SIZE,
+  });
+  const events = found.slice(0, PAGE_SIZE);
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">Wydarzenia</h1>
-        {events.length > 0 && <NewEventButton />}
+        {(events.length > 0 || page > 1) && <NewEventButton />}
       </div>
 
       <StatusNotice>
@@ -50,7 +61,7 @@ export default async function AdminEventsPage({
           "Usunięto wydarzenie razem z jego plikami i wpisami."}
       </StatusNotice>
 
-      {events.length === 0 ? (
+      {events.length === 0 && page === 1 ? (
         <Empty className="border bg-background">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -118,6 +129,21 @@ export default async function AdminEventsPage({
             );
           })}
         </ul>
+      )}
+
+      {(page > 1 || found.length > PAGE_SIZE) && (
+        <nav aria-label="Strony listy" className="flex flex-wrap gap-3">
+          {page > 1 && (
+            <Button asChild variant="outline">
+              <Link href={pagePath(page - 1)}>Nowsze</Link>
+            </Button>
+          )}
+          {found.length > PAGE_SIZE && (
+            <Button asChild variant="outline">
+              <Link href={pagePath(page + 1)}>Starsze</Link>
+            </Button>
+          )}
+        </nav>
       )}
     </div>
   );

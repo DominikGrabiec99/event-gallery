@@ -92,3 +92,6 @@ const comparableName = (name: string) =>
 export function sameEventName(typed: string, name: string): boolean {
   return comparableName(typed) === comparableName(name);
 }
+
+/** Numer strony listy wydarzeń z adresu; wszystko inne to pierwsza. */
+export const listPageSchema = z.coerce.number().int().positive().catch(1);
